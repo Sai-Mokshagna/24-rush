@@ -79,6 +79,7 @@ export default function App() {
 
   // Landing state
   const [createNickname, setCreateNickname] = useState('');
+  const [roundDurationMs, setRoundDurationMs] = useState(60000);
   const [joinNickname, setJoinNickname] = useState('');
   const [joinRoomCode, setJoinRoomCode] = useState(() => getRoomCodeFromUrl());
   const [inviteStatus, setInviteStatus] = useState(null);
@@ -285,7 +286,7 @@ export default function App() {
     setLobbyError('');
     socketRef.current.emit(
       'create_room',
-      { nickname: createNickname.trim() },
+      { nickname: createNickname.trim(), roundDurationMs },
       (res) => {
         setBusyAction(false);
         if (!res?.ok) {
@@ -498,13 +499,18 @@ export default function App() {
   }, [isPlaying, handleTapOp, handleTapParen, handleUndo, handleClear, handleSubmit]);
 
   const serverNow = nowMs + clockOffsetMs;
-  const maxRoundSec = Math.ceil((room?.roundDurationMs ?? 60000) / 1000);
-  const remainingSec = room?.currentRound
-    ? Math.min(
-        maxRoundSec,
-        Math.max(0, Math.ceil((room.currentRound.endsAt - serverNow) / 1000))
-      )
+  const hasTimeLimit =
+    typeof room?.roundDurationMs === 'number' && room.roundDurationMs > 0;
+  const maxRoundSec = hasTimeLimit
+    ? Math.ceil(room.roundDurationMs / 1000)
     : 0;
+  const remainingSec =
+    hasTimeLimit && room?.currentRound?.endsAt
+      ? Math.min(
+          maxRoundSec,
+          Math.max(0, Math.ceil((room.currentRound.endsAt - serverNow) / 1000))
+        )
+      : 0;
   const nextRoundSec = room?.roundResult?.nextRoundAt
     ? Math.max(0, Math.ceil((room.roundResult.nextRoundAt - serverNow) / 1000))
     : 0;
@@ -655,6 +661,33 @@ export default function App() {
                       onChange={(e) => setCreateNickname(e.target.value)}
                     />
                   </label>
+                  <div className="field-label">
+                    <span>Round Time Limit</span>
+                    <div
+                      className="time-options"
+                      role="group"
+                      aria-label="Round time limit"
+                      data-testid="time-limit-options"
+                    >
+                      {[
+                        { label: '30s', value: 30000 },
+                        { label: '60s', value: 60000 },
+                        { label: '90s', value: 90000 },
+                        { label: '120s', value: 120000 },
+                        { label: 'No Limit', value: null }
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          className={`time-chip ${roundDurationMs === opt.value ? 'active' : ''}`}
+                          data-testid={`time-limit-${opt.value === null ? 'none' : opt.value / 1000}`}
+                          onClick={() => setRoundDurationMs(opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <button
                     type="submit"
                     className="btn btn-primary"
@@ -733,8 +766,10 @@ export default function App() {
             </div>
 
             <div className="alert alert-info">
-              5 rounds × 60 seconds. Ace = 1, Jack = 11, Queen = 12, King = 13.
-              First correct expression wins 1 point and ends the round.
+              {room.totalRounds} rounds ×{' '}
+              {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'}. Ace = 1, Jack
+              = 11, Queen = 12, King = 13. First correct expression wins 1 point
+              and ends the round.
             </div>
 
             <button
@@ -784,15 +819,21 @@ export default function App() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <div
                   className={`timer-pill ${
-                    remainingSec <= 5
-                      ? 'danger'
-                      : remainingSec <= 15
-                        ? 'warning'
-                        : ''
+                    !hasTimeLimit
+                      ? ''
+                      : remainingSec <= 5
+                        ? 'danger'
+                        : remainingSec <= 15
+                          ? 'warning'
+                          : ''
                   }`}
                   data-testid="round-timer"
                 >
-                  {room.phase === 'round_over' ? '0s' : `${remainingSec}s`}
+                  {!hasTimeLimit
+                    ? 'No Limit'
+                    : room.phase === 'round_over'
+                      ? '0s'
+                      : `${remainingSec}s`}
                 </div>
                 <button
                   type="button"

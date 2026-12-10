@@ -55,10 +55,22 @@ export class RoomManager {
     return { ok: true, nickname: clean };
   }
 
-  createRoom({ nickname, socketId }) {
+  createRoom({ nickname, socketId, roundDurationMs = undefined }) {
     const check = this.validateNickname(nickname);
     if (!check.ok) {
       return check;
+    }
+
+    let resolvedDuration = this.roundDurationMs;
+    if (roundDurationMs === null || roundDurationMs === 0) {
+      resolvedDuration = null;
+    } else if (
+      typeof roundDurationMs === 'number' &&
+      Number.isFinite(roundDurationMs) &&
+      roundDurationMs >= 5_000 &&
+      roundDurationMs <= 600_000
+    ) {
+      resolvedDuration = Math.floor(roundDurationMs);
     }
 
     const code = this.generateRoomCode();
@@ -82,7 +94,7 @@ export class RoomManager {
       phase: 'lobby',
       roundNumber: 0,
       totalRounds: this.totalRounds,
-      roundDurationMs: this.roundDurationMs,
+      roundDurationMs: resolvedDuration,
       players: [hostPlayer],
       currentRound: null,
       roundResult: null,
@@ -446,7 +458,8 @@ export class RoomManager {
     room.roundNumber += 1;
     const { cards, sampleSolution } = this.dealHand();
     const now = Date.now();
-    const endsAt = now + room.roundDurationMs;
+    const hasLimit = typeof room.roundDurationMs === 'number' && room.roundDurationMs > 0;
+    const endsAt = hasLimit ? now + room.roundDurationMs : null;
 
     room.phase = 'playing';
     room.roundResult = null;
@@ -458,9 +471,11 @@ export class RoomManager {
       endsAt
     };
 
-    room.roundTimer = setTimeout(() => {
-      this.#handleTimeout(room.code, room.roundNumber);
-    }, room.roundDurationMs);
+    if (hasLimit) {
+      room.roundTimer = setTimeout(() => {
+        this.#handleTimeout(room.code, room.roundNumber);
+      }, room.roundDurationMs);
+    }
 
     this.onRoomUpdated(room);
   }

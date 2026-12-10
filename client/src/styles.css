@@ -903,6 +903,43 @@ input {
   border-color: #6ee7b7;
 }
 
+.time-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.time-chip {
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.time-chip.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #1c1917;
+}
+
+.app-shell[data-theme='paper'] .time-chip {
+  background: #f5f4f0;
+  border: 1px solid #d4d0c5;
+  color: #3f3f46;
+}
+
+.app-shell[data-theme='paper'] .time-chip.active {
+  background: #057a55;
+  border-color: #057a55;
+  color: #ffffff;
+}
+
 @media (max-width: 480px) {
   .app-shell {
     padding: 8px;

@@ -236,4 +236,35 @@ describe('24 Rush multiplayer server', () => {
     const transferredState = await transferPromise;
     expect(transferredState.hostId).toBe(joined.playerId);
   });
+
+  it('supports No Limit rooms (roundDurationMs: null) without timing out', async () => {
+    const { connectClient } = await setupServer({
+      roundDurationMs: 120,
+      intermissionMs: 80
+    });
+    const host = await connectClient();
+    const guest = await connectClient();
+
+    const created = await emitAck(host, 'create_room', {
+      nickname: 'Alice',
+      roundDurationMs: null
+    });
+    expect(created.ok).toBe(true);
+    expect(created.state.roundDurationMs).toBeNull();
+
+    await emitAck(guest, 'join_room', {
+      roomCode: created.roomCode,
+      nickname: 'Bob'
+    });
+    const started = await emitAck(host, 'start_game');
+    expect(started.ok).toBe(true);
+    expect(started.state.currentRound.endsAt).toBeNull();
+
+    // Wait longer than server default 120ms to confirm it does not time out
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const winRes = await emitAck(host, 'submit_answer', {
+      expression: '6 / (1 - 3 / 4)'
+    });
+    expect(winRes.ok).toBe(true);
+  });
 });

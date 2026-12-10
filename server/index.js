@@ -71,7 +71,8 @@ export function createAppServer(options = {}) {
       leavePreviousRoomIfNeeded();
       const result = roomManager.createRoom({
         nickname: payload.nickname,
-        socketId: socket.id
+        socketId: socket.id,
+        roundDurationMs: payload.roundDurationMs
       });
       if (!result.ok) {
         respond(cb, result);
