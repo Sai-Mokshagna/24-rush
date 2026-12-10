@@ -16,6 +16,15 @@ import {
 
 const SESSION_KEY = '24rush.session.v1';
 const THEME_KEY = '24rush.theme.v1';
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+function apiFetch(path, options = {}) {
+  const url = API_BASE ? `${API_BASE}${path}` : path;
+  return fetch(url, {
+    credentials: API_BASE ? 'include' : 'same-origin',
+    ...options
+  });
+}
 const REACTION_EMOJIS = ['👏', '🤯', '🔥', '😅'];
 const TIME_OPTIONS = [
   { label: '30s', value: 30000 },
@@ -572,7 +581,7 @@ export default function App() {
       return;
     }
     let cancelled = false;
-    fetch(`/api/rooms/${encodeURIComponent(inviteCode)}`)
+    apiFetch(`/api/rooms/${encodeURIComponent(inviteCode)}`)
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return;
@@ -595,10 +604,10 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetch('/api/config', { credentials: 'same-origin' })
+      apiFetch('/api/config')
         .then((r) => r.json())
         .catch(() => null),
-      fetch('/api/auth/me', { credentials: 'same-origin' })
+      apiFetch('/api/auth/me')
         .then((r) => r.json())
         .catch(() => null)
     ]).then(([cfg, auth]) => {
@@ -619,7 +628,7 @@ export default function App() {
         });
         setCreateNickname((prev) => prev || auth.user.name || '');
         setJoinNickname((prev) => prev || auth.user.name || '');
-        fetch('/api/friends')
+        apiFetch('/api/friends')
           .then((r) => r.json())
           .then((fData) => {
             if (!cancelled && fData?.ok) {
@@ -637,7 +646,7 @@ export default function App() {
   const syncProfileIfSignedIn = useCallback(
     (nextStats) => {
       if (!googleUser) return;
-      fetch('/api/profile/sync', {
+      apiFetch('/api/profile/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ stats: nextStats })
@@ -669,9 +678,8 @@ export default function App() {
         client_id: googleConfig.googleClientId,
         callback: async (response) => {
           try {
-            const res = await fetch('/api/auth/google', {
+            const res = await apiFetch('/api/auth/google', {
               method: 'POST',
-              credentials: 'same-origin',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 credential: response.credential,
@@ -692,7 +700,7 @@ export default function App() {
                 socketRef.current.disconnect();
                 socketRef.current.connect();
               }
-              fetch('/api/friends', { credentials: 'same-origin' })
+              apiFetch('/api/friends')
                 .then((r) => r.json())
                 .then((fData) => {
                   if (fData?.ok) setFriendsState(fData);
@@ -722,7 +730,8 @@ export default function App() {
 
   // Socket lifecycle + automatic seat restoration on refresh
   useEffect(() => {
-    const socket = io({
+    const socket = io(API_BASE || undefined, {
+      withCredentials: true,
       transports: ['websocket', 'polling']
     });
     socketRef.current = socket;
@@ -925,7 +934,7 @@ export default function App() {
   }, [achievementToast]);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setGoogleUser(null);
     setFriendsState(null);
     setIncomingInvite(null);
@@ -997,7 +1006,7 @@ export default function App() {
     if (!q) return;
     setFriendMsg(null);
     try {
-      const res = await fetch('/api/friends/request', {
+      const res = await apiFetch('/api/friends/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: q })
@@ -1022,7 +1031,7 @@ export default function App() {
 
   const handleRespondFriend = async (fromSub, accept) => {
     try {
-      const res = await fetch('/api/friends/respond', {
+      const res = await apiFetch('/api/friends/respond', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fromSub, accept })
@@ -1038,7 +1047,7 @@ export default function App() {
 
   const handleRemoveFriend = async (friendSub) => {
     try {
-      const res = await fetch(`/api/friends/${encodeURIComponent(friendSub)}`, {
+      const res = await apiFetch(`/api/friends/${encodeURIComponent(friendSub)}`, {
         method: 'DELETE'
       });
       const data = await res.json();
@@ -1283,7 +1292,7 @@ export default function App() {
   const fetchLeaderboard = useCallback(() => {
     setLeaderboardLoading(true);
     setLeaderboardError('');
-    fetch('/api/leaderboard')
+    apiFetch('/api/leaderboard')
       .then((r) => r.json())
       .then((data) => {
         if (data?.ok === false) {
@@ -1308,7 +1317,7 @@ export default function App() {
     setDailyLoading(true);
     setDailyError('');
     setDailyFeedback(null);
-    fetch('/api/daily')
+    apiFetch('/api/daily')
       .then((r) => r.json())
       .then((data) => {
         if (!data || data.ok === false) {
@@ -1407,7 +1416,7 @@ export default function App() {
 
     setDailySubmitting(true);
     setDailyFeedback(null);
-    fetch('/api/daily/submit', {
+    apiFetch('/api/daily/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

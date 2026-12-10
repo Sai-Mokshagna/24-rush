@@ -47,7 +47,7 @@ export function createAppServer(options = {}) {
   app.set('trust proxy', 1);
   const server = http.createServer(app);
   const io = new SocketIOServer(server, {
-    cors: options.cors ?? { origin: '*' }
+    cors: options.cors ?? { origin: true, credentials: true }
   });
 
   const profileStore = options.profileStore ?? new ProfileStore();
@@ -109,6 +109,25 @@ export function createAppServer(options = {}) {
     }
   });
 
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader(
+        'Access-Control-Allow-Methods',
+        'GET,POST,PUT,DELETE,OPTIONS'
+      );
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
@@ -145,9 +164,13 @@ export function createAppServer(options = {}) {
       const token = profileStore.signSessionToken(record.sub);
       const isHttps =
         req.secure || req.headers['x-forwarded-proto'] === 'https';
+      const isCrossOrigin = Boolean(
+        req.headers.origin &&
+          !req.headers.origin.includes(req.headers.host || '')
+      );
       res.cookie(SESSION_COOKIE, token, {
         httpOnly: true,
-        sameSite: 'lax',
+        sameSite: isCrossOrigin && isHttps ? 'none' : 'lax',
         secure: isHttps,
         maxAge: 30 * 24 * 60 * 60 * 1000,
         path: '/'
