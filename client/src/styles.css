@@ -587,17 +587,53 @@ input {
   gap: 10px;
 }
 
+.expression-box.is-editable {
+  cursor: text;
+}
+
 .expression-text {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: clamp(1.1rem, 3.6vw, 1.45rem);
   font-weight: 700;
   color: #ffffff;
   word-break: break-word;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.expression-token {
+  white-space: pre;
+  border-radius: 4px;
+  transition: background-color 0.1s ease;
+}
+
+.expression-box.is-editable .expression-token:hover {
+  background: rgba(252, 211, 77, 0.16);
+}
+
+.expression-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.25em;
+  background: #fcd34d;
+  vertical-align: middle;
+  margin: 0 1px;
+  border-radius: 1px;
+  animation: expression-blink 1s steps(2, start) infinite;
+}
+
+@keyframes expression-blink {
+  to {
+    visibility: hidden;
+  }
 }
 
 .expression-placeholder {
   color: rgba(203, 213, 225, 0.65);
   font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
 }
 
 .keypad {
@@ -877,6 +913,14 @@ input {
 
 .app-shell[data-theme='paper'] .expression-text {
   color: #18181b;
+}
+
+.app-shell[data-theme='paper'] .expression-box.is-editable .expression-token:hover {
+  background: rgba(24, 24, 27, 0.08);
+}
+
+.app-shell[data-theme='paper'] .expression-cursor {
+  background: #18181b;
 }
 
 .app-shell[data-theme='paper'] .expression-placeholder {

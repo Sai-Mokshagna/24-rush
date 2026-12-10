@@ -75,6 +75,76 @@ function formatTokens(tokens) {
   return out;
 }
 
+function validateExpressionTokens(tokens) {
+  if (tokens.length === 0) {
+    return { valid: false, hint: 'Tap cards and operators to build 24.' };
+  }
+
+  let expectingOperand = true;
+  let depth = 0;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok.type === 'card') {
+      if (!expectingOperand) {
+        return {
+          valid: false,
+          hint: 'Missing operator between numbers or after ")".'
+        };
+      }
+      expectingOperand = false;
+    } else if (tok.type === 'op') {
+      if (expectingOperand) {
+        return {
+          valid: false,
+          hint: `Operator "${tok.value}" needs a card or "(" before it.`
+        };
+      }
+      expectingOperand = true;
+    } else if (tok.type === 'paren' && tok.value === '(') {
+      if (!expectingOperand) {
+        return {
+          valid: false,
+          hint: 'Add an operator before "(". '
+        };
+      }
+      depth += 1;
+      expectingOperand = true;
+    } else if (tok.type === 'paren' && tok.value === ')') {
+      if (expectingOperand) {
+        return {
+          valid: false,
+          hint: 'Remove empty "()" or add a card before ")".'
+        };
+      }
+      if (depth === 0) {
+        return {
+          valid: false,
+          hint: 'Unmatched ")" — remove it or add a matching "(". '
+        };
+      }
+      depth -= 1;
+      expectingOperand = false;
+    }
+  }
+
+  if (depth > 0) {
+    return {
+      valid: false,
+      hint: `Close ${depth} remaining ")" before submitting.`
+    };
+  }
+
+  if (expectingOperand) {
+    return {
+      valid: false,
+      hint: 'Expression cannot end with an operator.'
+    };
+  }
+
+  return { valid: true, hint: '' };
+}
+
 export default function App() {
   const [theme, setTheme] = useState(() => loadSavedTheme());
   const [inviteCode, setInviteCode] = useState(() => getRoomCodeFromUrl());
@@ -113,6 +183,7 @@ export default function App() {
 
   // Gameplay expression builder state (private per player)
   const [tokens, setTokens] = useState([]);
+  const [cursorIndex, setCursorIndex] = useState(0);
   const [privateFeedback, setPrivateFeedback] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -333,6 +404,7 @@ export default function App() {
         room?.phase === 'match_over'
       ) {
         setTokens([]);
+        setCursorIndex(0);
         setPrivateFeedback(null);
         setSubmitting(false);
       }
@@ -431,17 +503,8 @@ export default function App() {
 
   // Derived expression builder rules
   const isPlaying = room?.phase === 'playing';
-  const lastToken = tokens[tokens.length - 1] ?? null;
-  const expectsOperand =
-    !lastToken ||
-    lastToken.type === 'op' ||
-    (lastToken.type === 'paren' && lastToken.value === '(');
-  const openParenCount = tokens.reduce((acc, tok) => {
-    if (tok.type === 'paren') {
-      return acc + (tok.value === '(' ? 1 : -1);
-    }
-    return acc;
-  }, 0);
+  const safeCursorIndex = Math.max(0, Math.min(cursorIndex, tokens.length));
+  const syntaxCheck = useMemo(() => validateExpressionTokens(tokens), [tokens]);
   const usedCardIds = useMemo(() => {
     const set = new Set();
     for (const tok of tokens) {
@@ -453,36 +516,27 @@ export default function App() {
   }, [tokens]);
   const usedCount = usedCardIds.size;
 
-  const canTapOpenParen = isPlaying && expectsOperand;
-  const canTapCloseParen = isPlaying && !expectsOperand && openParenCount > 0;
-  const canTapOperator = isPlaying && !expectsOperand;
-  const canUndo = isPlaying && tokens.length > 0;
+  const canTapOpenParen = isPlaying;
+  const canTapCloseParen = isPlaying;
+  const canTapOperator = isPlaying;
+  const canUndo = isPlaying && safeCursorIndex > 0;
   const canClear = isPlaying && tokens.length > 0;
   const canSubmit =
-    isPlaying &&
-    !submitting &&
-    usedCount === 4 &&
-    !expectsOperand &&
-    openParenCount === 0;
+    isPlaying && !submitting && usedCount === 4 && syntaxCheck.valid;
 
   const builderHint = useMemo(() => {
     if (!isPlaying) return '';
     if (tokens.length === 0) {
-      return 'Tap a card or "(" to start building 24.';
+      return 'Tap cards and operators to build 24, or click inside the box to edit.';
     }
-    if (usedCount === 4 && !expectsOperand && openParenCount === 0) {
+    if (!syntaxCheck.valid) {
+      return syntaxCheck.hint;
+    }
+    if (usedCount === 4) {
       return 'All 4 cards used — tap Submit to check your answer.';
     }
-    if (expectsOperand) {
-      return lastToken?.type === 'op'
-        ? `Tap an unused card or "(" after "${lastToken.value}".`
-        : 'Tap an unused card or "(" inside "(".';
-    }
-    if (usedCount === 4 && openParenCount > 0) {
-      return `Close ${openParenCount} remaining ")" before submitting.`;
-    }
-    return `Use all 4 cards (${usedCount}/4 used). Tap an operator (+ - * /) or ")".`;
-  }, [isPlaying, tokens.length, usedCount, expectsOperand, openParenCount, lastToken]);
+    return `Use all 4 cards (${usedCount}/4 used).`;
+  }, [isPlaying, tokens.length, syntaxCheck, usedCount]);
 
   const handleCreateRoom = (e) => {
     e.preventDefault();
@@ -594,6 +648,7 @@ export default function App() {
       setRoom(null);
       setPlayerId(null);
       setTokens([]);
+      setCursorIndex(0);
       setPrivateFeedback(null);
       setLobbyError('');
       setInviteCode('');
@@ -603,52 +658,74 @@ export default function App() {
     });
   };
 
+  const insertTokenAtCursor = useCallback(
+    (newToken) => {
+      setPrivateFeedback(null);
+      setTokens((prev) => {
+        const idx = Math.max(0, Math.min(cursorIndex, prev.length));
+        return [...prev.slice(0, idx), newToken, ...prev.slice(idx)];
+      });
+      setCursorIndex((prev) => prev + 1);
+    },
+    [cursorIndex]
+  );
+
   const handleTapCard = useCallback(
     (card) => {
-      if (!isPlaying || usedCardIds.has(card.id) || !expectsOperand) return;
-      setPrivateFeedback(null);
-      setTokens((prev) => [
-        ...prev,
-        {
-          type: 'card',
-          cardId: card.id,
-          label: `${card.rank}${card.symbol}`,
-          numericValue: card.value
-        }
-      ]);
+      if (!isPlaying || usedCardIds.has(card.id)) return;
+      insertTokenAtCursor({
+        type: 'card',
+        cardId: card.id,
+        label: `${card.rank}${card.symbol}`,
+        numericValue: card.value
+      });
     },
-    [isPlaying, usedCardIds, expectsOperand]
+    [isPlaying, usedCardIds, insertTokenAtCursor]
   );
 
   const handleTapOp = useCallback(
     (op) => {
       if (!canTapOperator) return;
-      setPrivateFeedback(null);
-      setTokens((prev) => [...prev, { type: 'op', value: op }]);
+      insertTokenAtCursor({ type: 'op', value: op });
     },
-    [canTapOperator]
+    [canTapOperator, insertTokenAtCursor]
   );
 
   const handleTapParen = useCallback(
     (paren) => {
       if (paren === '(' && !canTapOpenParen) return;
       if (paren === ')' && !canTapCloseParen) return;
-      setPrivateFeedback(null);
-      setTokens((prev) => [...prev, { type: 'paren', value: paren }]);
+      insertTokenAtCursor({ type: 'paren', value: paren });
     },
-    [canTapOpenParen, canTapCloseParen]
+    [canTapOpenParen, canTapCloseParen, insertTokenAtCursor]
   );
 
   const handleUndo = useCallback(() => {
     if (!canUndo) return;
     setPrivateFeedback(null);
-    setTokens((prev) => prev.slice(0, -1));
-  }, [canUndo]);
+    setTokens((prev) => {
+      const idx = Math.max(0, Math.min(cursorIndex, prev.length));
+      if (idx === 0) return prev;
+      return [...prev.slice(0, idx - 1), ...prev.slice(idx)];
+    });
+    setCursorIndex((prev) => Math.max(0, prev - 1));
+  }, [canUndo, cursorIndex]);
+
+  const handleDeleteForward = useCallback(() => {
+    if (!isPlaying || safeCursorIndex >= tokens.length) return;
+    setPrivateFeedback(null);
+    setTokens((prev) => {
+      const idx = Math.max(0, Math.min(cursorIndex, prev.length));
+      if (idx >= prev.length) return prev;
+      return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
+    });
+  }, [isPlaying, safeCursorIndex, tokens.length, cursorIndex]);
 
   const handleClear = useCallback(() => {
     if (!canClear) return;
     setPrivateFeedback(null);
     setTokens([]);
+    setCursorIndex(0);
   }, [canClear]);
 
   const handleSubmit = useCallback(() => {
@@ -691,6 +768,21 @@ export default function App() {
       } else if (e.key === 'Backspace') {
         e.preventDefault();
         handleUndo();
+      } else if (e.key === 'Delete') {
+        e.preventDefault();
+        handleDeleteForward();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setCursorIndex((prev) => Math.max(0, Math.min(prev, tokens.length) - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setCursorIndex((prev) => Math.min(tokens.length, prev + 1));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setCursorIndex(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setCursorIndex(tokens.length);
       } else if (e.key === 'Escape') {
         e.preventDefault();
         handleClear();
@@ -701,7 +793,16 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isPlaying, handleTapOp, handleTapParen, handleUndo, handleClear, handleSubmit]);
+  }, [
+    isPlaying,
+    tokens.length,
+    handleTapOp,
+    handleTapParen,
+    handleUndo,
+    handleDeleteForward,
+    handleClear,
+    handleSubmit
+  ]);
 
   const serverNow = nowMs + clockOffsetMs;
   const hasTimeLimit =
@@ -1251,7 +1352,7 @@ export default function App() {
               <div className="cards-grid" data-testid="cards-grid">
                 {room.currentRound?.cards.map((card) => {
                   const isUsed = usedCardIds.has(card.id);
-                  const disabled = !isPlaying || isUsed || !expectsOperand;
+                  const disabled = !isPlaying || isUsed;
                   return (
                     <button
                       key={card.id}
@@ -1268,9 +1369,7 @@ export default function App() {
                           ? 'Card already used (tap Undo or Clear to restore)'
                           : !isPlaying
                             ? 'Round ended'
-                            : !expectsOperand
-                              ? 'Tap an operator (+ - * /) before the next card'
-                              : `Use ${card.rank} (${card.value})`
+                            : `Use ${card.rank} (${card.value})`
                       }
                     >
                       <div className="card-top-row">
@@ -1303,11 +1402,80 @@ export default function App() {
                 })}
               </div>
 
-              <div className="expression-box" data-testid="expression-display">
-                {formattedExpr ? (
-                  <span className="expression-text">{formattedExpr}</span>
+              <div
+                className={`expression-box ${isPlaying ? 'is-editable' : ''}`}
+                data-testid="expression-display"
+                onClick={(e) => {
+                  if (!isPlaying) return;
+                  if (tokens.length === 0) {
+                    setCursorIndex(0);
+                    return;
+                  }
+                  const firstTokEl = e.currentTarget.querySelector(
+                    '[data-token-index="0"]'
+                  );
+                  if (
+                    firstTokEl &&
+                    e.clientX < firstTokEl.getBoundingClientRect().left
+                  ) {
+                    setCursorIndex(0);
+                  } else {
+                    setCursorIndex(tokens.length);
+                  }
+                }}
+              >
+                {tokens.length > 0 ? (
+                  <span className="expression-text">
+                    {tokens.map((tok, idx) => {
+                      const text =
+                        tok.type === 'op'
+                          ? ` ${tok.value} `
+                          : tok.type === 'card'
+                            ? String(tok.numericValue)
+                            : tok.value;
+                      return (
+                        <React.Fragment
+                          key={`${idx}-${tok.type}-${tok.cardId || tok.value}`}
+                        >
+                          {isPlaying && safeCursorIndex === idx && (
+                            <span
+                              className="expression-cursor"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span
+                            className="expression-token"
+                            data-token-index={idx}
+                            onClick={(e) => {
+                              if (!isPlaying) return;
+                              e.stopPropagation();
+                              const rect =
+                                e.currentTarget.getBoundingClientRect();
+                              const clickAfter =
+                                e.clientX >= rect.left + rect.width / 2;
+                              setCursorIndex(clickAfter ? idx + 1 : idx);
+                            }}
+                          >
+                            {text}
+                          </span>
+                        </React.Fragment>
+                      );
+                    })}
+                    {isPlaying && safeCursorIndex === tokens.length && (
+                      <span
+                        className="expression-cursor"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
                 ) : (
                   <span className="expression-placeholder">
+                    {isPlaying && (
+                      <span
+                        className="expression-cursor"
+                        aria-hidden="true"
+                      />
+                    )}
                     Tap cards and operators to build 24…
                   </span>
                 )}
@@ -1337,11 +1505,7 @@ export default function App() {
                     className="key-btn"
                     data-testid={`op-${op}`}
                     disabled={!canTapOperator}
-                    title={
-                      canTapOperator
-                        ? `Insert ${op}`
-                        : 'Select a card or ")" before an operator'
-                    }
+                    title={canTapOperator ? `Insert ${op}` : 'Round ended'}
                     onClick={() => handleTapOp(op)}
                   >
                     {op === '*' ? '×' : op === '/' ? '÷' : op}
@@ -1352,11 +1516,7 @@ export default function App() {
                   className="key-btn"
                   data-testid="op-("
                   disabled={!canTapOpenParen}
-                  title={
-                    canTapOpenParen
-                      ? 'Insert ('
-                      : 'Insert an operator before "("'
-                  }
+                  title={canTapOpenParen ? 'Insert (' : 'Round ended'}
                   onClick={() => handleTapParen('(')}
                 >
                   (
@@ -1366,13 +1526,7 @@ export default function App() {
                   className="key-btn"
                   data-testid="op-)"
                   disabled={!canTapCloseParen}
-                  title={
-                    canTapCloseParen
-                      ? 'Insert )'
-                      : openParenCount <= 0
-                        ? 'No open parenthesis to close'
-                        : 'Select a card before ")"'
-                  }
+                  title={canTapCloseParen ? 'Insert )' : 'Round ended'}
                   onClick={() => handleTapParen(')')}
                 >
                   )
@@ -1385,7 +1539,9 @@ export default function App() {
                   className="btn btn-secondary"
                   data-testid="undo-btn"
                   disabled={!canUndo}
-                  title={canUndo ? 'Remove last item' : 'Nothing to undo'}
+                  title={
+                    canUndo ? 'Remove item before cursor' : 'Nothing before cursor'
+                  }
                   onClick={handleUndo}
                 >
                   Undo
