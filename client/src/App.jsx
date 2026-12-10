@@ -416,6 +416,7 @@ export default function App() {
   const [googleUser, setGoogleUser] = useState(null);
   const [showAchievements, setShowAchievements] = useState(false);
   const [showThemes, setShowThemes] = useState(false);
+  const [showTips, setShowTips] = useState(false);
   const [achievementToast, setAchievementToast] = useState(null);
   const googleBtnRef = useRef(null);
   const processedOutcomeRef = useRef('');
@@ -1628,6 +1629,15 @@ export default function App() {
             >
               <span>📅</span>
               <span>Daily</span>
+            </button>
+            <button
+              type="button"
+              className="nav-pill"
+              data-testid="open-tips-btn"
+              onClick={() => setShowTips(true)}
+            >
+              <span>💡</span>
+              <span>Tips</span>
             </button>
             <button
               type="button"
@@ -3349,6 +3359,86 @@ export default function App() {
             </div>
           </div>
         )}
+      </StudioDialog>
+
+      <StudioDialog
+        open={showTips}
+        onClose={() => setShowTips(false)}
+        title="💡 Tips & Tricks: Easy to Expert"
+        testId="tips-dialog"
+      >
+        <div className="tips-stack">
+          <div className="tip-card">
+            <div className="tip-header">
+              <span className="pill pill-you">Easy</span>
+              <strong>Master the 4 Factor Pairs</strong>
+            </div>
+            <p className="helper-note">
+              Scan for pairs that multiply to 24: <code>4 × 6</code>,{' '}
+              <code>3 × 8</code>, <code>2 × 12</code>, or <code>1 × 24</code>.
+              Combine two cards to hit one factor and the other two to hit its
+              partner—for example, <code>(7 - 3) × (8 - 2) = 4 × 6 = 24</code>.
+            </p>
+          </div>
+
+          <div className="tip-card">
+            <div className="tip-header">
+              <span className="pill pill-host">Medium</span>
+              <strong>Use Face Cards &amp; Clean Division</strong>
+            </div>
+            <p className="helper-note">
+              Face cards (<code>J=11</code>, <code>Q=12</code>,{' '}
+              <code>K=13</code>, <code>A=1</code>) are great anchors: try{' '}
+              <code>12 × 2</code>, <code>13 + 11</code>, or shrink a large
+              card with division (<code>12 / 3 = 4</code>,{' '}
+              <code>10 / 2 = 5</code>). If three cards already make{' '}
+              <code>24</code>, use <code>× (a / a)</code> or{' '}
+              <code>+ (a - a)</code> when a duplicate exists, or{' '}
+              <code>× 1</code> with <code>A</code>.
+            </p>
+          </div>
+
+          <div className="tip-card">
+            <div className="tip-header">
+              <span className="pill pill-offline">Hard</span>
+              <strong>Overshoot &amp; Divide Back Down</strong>
+            </div>
+            <p className="helper-note">
+              When <code>+ − ×</code> can&apos;t land on 24 directly, multiply
+              up to <code>48</code>, <code>72</code>, or <code>96</code> and
+              divide by the remaining card: e.g., <code>(6 × 8) / 2 = 24</code>{' '}
+              or <code>(9 × 8) / 3 = 24</code>.
+            </p>
+          </div>
+
+          <div className="tip-card">
+            <div className="tip-header">
+              <span className="pill pill-host">Expert</span>
+              <strong>The Fraction Inversion Trick</strong>
+            </div>
+            <p className="helper-note">
+              Expert hands require non-integer fractions! Pick a card{' '}
+              <code>N</code> that divides 24 (<code>2, 3, 4, 6, 8, 12</code>)
+              and build <code>N / 24</code> (like <code>1/4</code>,{' '}
+              <code>1/3</code>, <code>1/6</code>) from the other three cards,
+              then divide <code>N</code> by it:
+            </p>
+            <ul className="tips-examples">
+              <li>
+                <code>[1, 3, 4, 6]</code> → <code>6 / (1 - 3 / 4) = 24</code>
+              </li>
+              <li>
+                <code>[3, 3, 8, 8]</code> → <code>8 / (3 - 8 / 3) = 24</code>
+              </li>
+              <li>
+                <code>[1, 4, 5, 6]</code> → <code>4 / (1 - 5 / 6) = 24</code>
+              </li>
+              <li>
+                <code>[1, 5, 5, 5]</code> → <code>(5 - 1 / 5) × 5 = 24</code>
+              </li>
+            </ul>
+          </div>
+        </div>
       </StudioDialog>
     </div>
   );

@@ -38,6 +38,17 @@ This repository includes a [`render.yaml`](./render.yaml) Blueprint configuratio
 - **Start Command:** `npm start`
 - **Health Check Path:** `/api/health`
 
+## Tips & Tricks (Easy → Expert)
+
+- **Easy:** Aim for factor pairs `4 × 6`, `3 × 8`, `2 × 12`, or `1 × 24` (e.g. `(7 - 3) × (8 - 2) = 24`).
+- **Medium:** Use face cards (`J=11`, `Q=12`, `K=13`, `A=1`) as anchors (`12 × 2`, `13 + 11`) or divide down (`12 / 3 = 4`).
+- **Hard:** Overshoot to `48`, `72`, or `96` and divide back down: `(6 × 8) / 2 = 24`.
+- **Expert (Fraction Tricks):** Pick `N` dividing 24 and build `N / 24` with the other 3 cards:
+  - `6 / (1 - 3 / 4) = 24`
+  - `8 / (3 - 8 / 3) = 24`
+  - `4 / (1 - 5 / 6) = 24`
+  - `(5 - 1 / 5) × 5 = 24`
+
 To deploy on Render:
 1. Push this repository to GitHub.
 2. In the Render Dashboard, choose **New + → Blueprint** (or **Web Service**) and connect this repository.
