@@ -34,7 +34,7 @@ Open `http://localhost:3000` in production mode (or `http://localhost:5173` in d
 This repository includes a [`render.yaml`](./render.yaml) Blueprint configuration:
 
 - **Runtime:** Node
-- **Build Command:** `npm install && npm run build`
+- **Build Command:** `npm install --include=dev && npm run build`
 - **Start Command:** `npm start`
 - **Health Check Path:** `/api/health`
 
