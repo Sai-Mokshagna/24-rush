@@ -175,6 +175,24 @@ function clampTargetNumber(val) {
   return n;
 }
 
+const NUMPAD_KEY_MAP = {
+  Numpad0: '0',
+  Numpad1: '1',
+  Numpad2: '2',
+  Numpad3: '3',
+  Numpad4: '4',
+  Numpad5: '5',
+  Numpad6: '6',
+  Numpad7: '7',
+  Numpad8: '8',
+  Numpad9: '9',
+  NumpadAdd: '+',
+  NumpadSubtract: '-',
+  NumpadMultiply: '*',
+  NumpadDivide: '/',
+  NumpadEnter: 'Enter'
+};
+
 function mapKeyToCardValue(key) {
   if (key === '0') return 10;
   if (key >= '1' && key <= '9') return Number(key);
@@ -184,6 +202,123 @@ function mapKeyToCardValue(key) {
   if (lower === 'q') return 12;
   if (lower === 'k') return 13;
   return null;
+}
+
+function Icon({ name, size = 15, className = '' }) {
+  const props = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    className: className ? `icon ${className}` : 'icon',
+    'aria-hidden': 'true'
+  };
+
+  switch (name) {
+    case 'calendar':
+      return (
+        <svg {...props}>
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <path d="M16 2v4M8 2v4M3 10h18" />
+        </svg>
+      );
+    case 'trophy':
+      return (
+        <svg {...props}>
+          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+          <path d="M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+        </svg>
+      );
+    case 'award':
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="8" r="6" />
+          <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+        </svg>
+      );
+    case 'users':
+      return (
+        <svg {...props}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case 'palette':
+      return (
+        <svg {...props}>
+          <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+          <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+          <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+          <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+          <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z" />
+        </svg>
+      );
+    case 'copy':
+      return (
+        <svg {...props}>
+          <rect x="9" y="9" width="13" height="13" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      );
+    case 'check':
+      return (
+        <svg {...props}>
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      );
+    case 'undo':
+      return (
+        <svg {...props}>
+          <path d="M3 7v6h6" />
+          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+        </svg>
+      );
+    case 'trash':
+      return (
+        <svg {...props}>
+          <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+        </svg>
+      );
+    case 'skip':
+      return (
+        <svg {...props}>
+          <polygon points="5 4 15 12 5 20 5 4" />
+          <line x1="19" y1="5" x2="19" y2="19" />
+        </svg>
+      );
+    case 'close':
+      return (
+        <svg {...props}>
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      );
+    case 'play':
+      return (
+        <svg {...props}>
+          <polygon points="6 3 20 12 6 21 6 3" />
+        </svg>
+      );
+    case 'plus':
+      return (
+        <svg {...props}>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      );
+    case 'logout':
+      return (
+        <svg {...props}>
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+        </svg>
+      );
+    default:
+      return null;
+  }
 }
 
 function StudioDialog({ open, onClose, title, testId, children }) {
@@ -234,17 +369,17 @@ function StudioDialog({ open, onClose, title, testId, children }) {
       {...{ closedby: 'any' }}
       onClose={() => onClose?.()}
     >
-      <div className="dialog-header">
+      <div className="dialog-head">
         <h2 id={titleId} className="dialog-title">
           {title}
         </h2>
         <button
           type="button"
-          className="btn btn-secondary btn-small"
+          className="btn-icon"
           onClick={() => dialogRef.current?.close()}
           aria-label={`Close ${title}`}
         >
-          ✕
+          <Icon name="close" size={16} />
         </button>
       </div>
       <div className="dialog-body">{children}</div>
@@ -265,7 +400,7 @@ function TargetModeSelector({
   return (
     <div className="target-selector">
       <div
-        className="chip-group"
+        className="seg-control"
         role="group"
         aria-label="Target number mode"
         data-testid={`${testIdPrefix}-options`}
@@ -275,7 +410,7 @@ function TargetModeSelector({
             key={num}
             type="button"
             disabled={disabled}
-            className={`chip-btn ${
+            className={`seg-btn ${
               targetMode === 'fixed' && Number(targetNumber) === num ? 'active' : ''
             }`}
             data-testid={`${testIdPrefix}-${num}`}
@@ -287,7 +422,7 @@ function TargetModeSelector({
         <button
           type="button"
           disabled={disabled}
-          className={`chip-btn ${isCustom ? 'active' : ''}`}
+          className={`seg-btn ${isCustom ? 'active' : ''}`}
           data-testid={`${testIdPrefix}-custom`}
           onClick={() =>
             onChange({
@@ -301,7 +436,7 @@ function TargetModeSelector({
         <button
           type="button"
           disabled={disabled}
-          className={`chip-btn ${targetMode === 'random' ? 'active' : ''}`}
+          className={`seg-btn ${targetMode === 'random' ? 'active' : ''}`}
           data-testid={`${testIdPrefix}-random`}
           onClick={() =>
             onChange({ targetMode: 'random', targetNumber: targetNumber || 24 })
@@ -429,6 +564,7 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
 
   const lastRoundKeyRef = useRef('');
+  const pendingDigitRef = useRef(null);
 
   // Check invited room code on mount if not restoring a different session
   useEffect(() => {
@@ -1101,7 +1237,8 @@ export default function App() {
   };
 
   const handlePlayAgain = () => {
-    if (!socketRef.current || !isHost) return;
+    if (!socketRef.current || !isHost || busyAction) return;
+    setBusyAction(true);
     setLobbyError('');
     socketRef.current.emit(
       'play_again',
@@ -1112,8 +1249,18 @@ export default function App() {
         targetNumber: clampTargetNumber(rematchTargetNumber)
       },
       (res) => {
+        setBusyAction(false);
         if (!res?.ok) {
           setLobbyError(res?.error || 'Could not start rematch');
+          return;
+        }
+        if (res.state) {
+          const now = Date.now();
+          setNowMs(now);
+          setRoom(res.state);
+          if (typeof res.state.serverTime === 'number') {
+            setClockOffsetMs(res.state.serverTime - now);
+          }
         }
       }
     );
@@ -1434,78 +1581,164 @@ export default function App() {
     const activeGame = isPlaying && !dailyOpen && !leaderboardOpen;
     if (!activeDaily && !activeGame) return undefined;
 
+    const clearPendingOne = () => {
+      if (pendingDigitRef.current) {
+        window.clearTimeout(pendingDigitRef.current.timerId);
+        pendingDigitRef.current = null;
+      }
+    };
+
+    const getCardsAndUsed = () => ({
+      cards: activeDaily
+        ? dailyData?.cards || []
+        : room?.currentRound?.cards || [],
+      usedSet: activeDaily ? dailyUsedCardIds : usedCardIds
+    });
+
+    const selectCardByValue = (val) => {
+      const { cards, usedSet } = getCardsAndUsed();
+      const match = cards.find((c) => c.value === val && !usedSet.has(c.id));
+      if (!match) return false;
+      if (activeDaily) {
+        handleDailyTapCard(match);
+      } else {
+        handleTapCard(match);
+      }
+      return true;
+    };
+
+    const flushPendingOne = () => {
+      if (pendingDigitRef.current) {
+        clearPendingOne();
+        selectCardByValue(1);
+      }
+    };
+
     const onKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLSelectElement ||
+        e.target?.isContentEditable
       ) {
         return;
       }
 
-      const cardVal = mapKeyToCardValue(e.key);
-      if (cardVal !== null) {
-        const cards = activeDaily
-          ? dailyData?.cards || []
-          : room?.currentRound?.cards || [];
-        const usedSet = activeDaily ? dailyUsedCardIds : usedCardIds;
-        const match = cards.find((c) => c.value === cardVal && !usedSet.has(c.id));
-        if (match) {
-          e.preventDefault();
-          if (activeDaily) {
-            handleDailyTapCard(match);
-          } else {
-            handleTapCard(match);
+      const key = NUMPAD_KEY_MAP[e.code] || e.key;
+
+      if (key >= '0' && key <= '9') {
+        e.preventDefault();
+        if (pendingDigitRef.current) {
+          clearPendingOne();
+          if (key >= '0' && key <= '3') {
+            const twoDigit = 10 + Number(key);
+            if (selectCardByValue(twoDigit)) {
+              return;
+            }
           }
+          selectCardByValue(1);
+          selectCardByValue(key === '0' ? 10 : Number(key));
+          return;
         }
+
+        if (key === '1') {
+          const { cards, usedSet } = getCardsAndUsed();
+          const hasTeenCard = cards.some(
+            (c) => c.value >= 10 && c.value <= 13 && !usedSet.has(c.id)
+          );
+          if (!hasTeenCard) {
+            selectCardByValue(1);
+            return;
+          }
+          const hasOneCard = cards.some(
+            (c) => c.value === 1 && !usedSet.has(c.id)
+          );
+          const timerId = window.setTimeout(
+            () => {
+              pendingDigitRef.current = null;
+              if (hasOneCard) {
+                selectCardByValue(1);
+              }
+            },
+            hasOneCard ? 350 : 900
+          );
+          pendingDigitRef.current = { timerId };
+          return;
+        }
+
+        selectCardByValue(key === '0' ? 10 : Number(key));
         return;
       }
 
-      if (e.key === '+' || e.key === '-' || e.key === '*' || e.key === '/') {
+      const cardVal = mapKeyToCardValue(key);
+      if (cardVal !== null) {
         e.preventDefault();
+        flushPendingOne();
+        selectCardByValue(cardVal);
+        return;
+      }
+
+      if (key === '+' || key === '-' || key === '*' || key === '/') {
+        e.preventDefault();
+        flushPendingOne();
         if (activeDaily) {
-          insertDailyToken({ type: 'op', value: e.key });
+          insertDailyToken({ type: 'op', value: key });
         } else {
-          handleTapOp(e.key);
+          handleTapOp(key);
         }
-      } else if (e.key === '(' || e.key === ')') {
+      } else if (key === '(' || key === ')') {
         e.preventDefault();
+        flushPendingOne();
         if (activeDaily) {
-          insertDailyToken({ type: 'paren', value: e.key });
+          insertDailyToken({ type: 'paren', value: key });
         } else {
-          handleTapParen(e.key);
+          handleTapParen(key);
         }
-      } else if (e.key === 'Backspace') {
+      } else if (key === 'Backspace') {
         e.preventDefault();
+        if (pendingDigitRef.current) {
+          clearPendingOne();
+          return;
+        }
         if (activeDaily) {
           handleDailyUndo();
         } else {
           handleUndo();
         }
-      } else if (e.key === 'Delete' && !activeDaily) {
+      } else if (key === 'Delete' && !activeDaily) {
         e.preventDefault();
+        flushPendingOne();
         handleDeleteForward();
-      } else if (e.key === 'ArrowLeft' && !activeDaily) {
+      } else if (key === 'ArrowLeft' && !activeDaily) {
         e.preventDefault();
+        flushPendingOne();
         setCursorIndex((prev) => Math.max(0, Math.min(prev, tokens.length) - 1));
-      } else if (e.key === 'ArrowRight' && !activeDaily) {
+      } else if (key === 'ArrowRight' && !activeDaily) {
         e.preventDefault();
+        flushPendingOne();
         setCursorIndex((prev) => Math.min(tokens.length, prev + 1));
-      } else if (e.key === 'Home' && !activeDaily) {
+      } else if (key === 'Home' && !activeDaily) {
         e.preventDefault();
+        flushPendingOne();
         setCursorIndex(0);
-      } else if (e.key === 'End' && !activeDaily) {
+      } else if (key === 'End' && !activeDaily) {
         e.preventDefault();
+        flushPendingOne();
         setCursorIndex(tokens.length);
-      } else if (e.key === 'Escape') {
+      } else if (key === 'Escape') {
         e.preventDefault();
+        clearPendingOne();
         if (activeDaily) {
           handleDailyClear();
         } else {
           handleClear();
         }
-      } else if (e.key === 'Enter') {
+      } else if (key === 'Enter') {
         e.preventDefault();
+        flushPendingOne();
         if (activeDaily) {
           handleDailySubmit();
         } else {
@@ -1514,7 +1747,10 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      clearPendingOne();
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [
     isPlaying,
     dailyOpen,
@@ -1604,98 +1840,93 @@ export default function App() {
 
   return (
     <div className="app-shell" data-theme={effectiveTheme}>
-      <div className="container">
-        {/* ==================== STUDIO TOP BAR ==================== */}
-        <header className="studio-topbar">
-          <div className="brand-cluster">
-            <div className="brand-badge" aria-hidden="true">
-              <span className="brand-badge-num">24</span>
-              <span className="brand-badge-sub">RUSH</span>
-            </div>
-            <div>
-              <h1 className="brand-title">24 Rush</h1>
-              <p className="brand-tagline">
-                Use all 4 cards once with + − × ÷ ( )
-              </p>
-            </div>
+      {/* ==================== TOP BAR ==================== */}
+      <header className="app-header">
+        <div className="app-header-inner">
+          <div className="brand-link">
+            <span className="brand-mark" aria-hidden="true">
+              24
+            </span>
+            <span className="brand-name">24 Rush</span>
           </div>
 
-          <nav className="topbar-nav" aria-label="Primary navigation">
+          <nav className="header-nav" aria-label="Primary navigation">
             <button
               type="button"
-              className="nav-pill"
+              className="header-nav-btn"
               data-testid="open-daily-btn"
               onClick={handleOpenDaily}
             >
-              <span>📅</span>
+              <Icon name="calendar" size={15} />
               <span>Daily</span>
             </button>
             <button
               type="button"
-              className="nav-pill"
+              className="header-nav-btn"
               data-testid="open-tips-btn"
               onClick={() => setShowTips(true)}
             >
-              <span>💡</span>
+              <Icon name="award" size={15} />
               <span>Tips</span>
             </button>
             <button
               type="button"
-              className="nav-pill"
+              className="header-nav-btn"
               data-testid="open-leaderboard-btn"
               onClick={handleOpenLeaderboard}
             >
-              <span>🏆</span>
+              <Icon name="trophy" size={15} />
               <span>Leaderboard</span>
             </button>
             <button
               type="button"
-              className="nav-pill"
-              data-testid="toggle-achievements-btn"
-              onClick={() => setShowAchievements(true)}
-            >
-              <span>🏅</span>
-              <span data-testid="player-level-badge">Lv. {levelInfo.level}</span>
-              <span className="nav-pill-badge">
-                {stats.unlockedAchievements.length}/{googleConfig.achievements.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="nav-pill"
+              className="header-nav-btn"
               data-testid="toggle-friends-btn"
               onClick={() => setShowFriends(true)}
             >
-              <span>👥</span>
+              <Icon name="users" size={15} />
               <span>Friends</span>
               {friendsState?.incomingRequests?.length > 0 && (
-                <span className="nav-pill-badge">
+                <span className="nav-badge">
                   {friendsState.incomingRequests.length}
                 </span>
               )}
               {!friendsState?.incomingRequests?.length &&
                 friendsState?.friends?.some((f) => f.online) && (
-                  <span className="nav-pill-badge">
-                    {friendsState.friends.filter((f) => f.online).length} on
+                  <span className="nav-badge">
+                    {friendsState.friends.filter((f) => f.online).length}
                   </span>
                 )}
             </button>
             <button
               type="button"
-              className="nav-pill"
-              data-testid="open-themes-btn"
-              onClick={() => setShowThemes(true)}
+              className="header-nav-btn"
+              data-testid="toggle-achievements-btn"
+              onClick={() => setShowAchievements(true)}
             >
-              <span>🎨</span>
-              <span>Theme</span>
+              <Icon name="award" size={15} />
+              <span data-testid="player-level-badge">Lv. {levelInfo.level}</span>
+              <span className="nav-badge">
+                {stats.unlockedAchievements.length}/{googleConfig.achievements.length}
+              </span>
             </button>
           </nav>
 
-          <div className="topbar-right">
+          <div className="header-actions">
+            <button
+              type="button"
+              className="header-nav-btn"
+              data-testid="open-themes-btn"
+              onClick={() => setShowThemes(true)}
+            >
+              <Icon name="palette" size={15} />
+              <span>Theme</span>
+            </button>
+
             {googleUser ? (
               <div
                 key="authed"
-                className="google-user-chip"
+                className="user-pill"
                 data-testid="google-user-chip"
               >
                 {googleUser.picture && (
@@ -1709,11 +1940,13 @@ export default function App() {
                 <span className="google-name">{googleUser.name}</span>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-small"
+                  className="btn-icon"
                   data-testid="google-logout-btn"
                   onClick={handleLogout}
+                  title="Sign Out"
+                  aria-label="Sign Out"
                 >
-                  Sign Out
+                  <Icon name="logout" size={15} />
                 </button>
               </div>
             ) : googleConfig.googleEnabled ? (
@@ -1725,31 +1958,39 @@ export default function App() {
             ) : (
               <span
                 key="guest-pill"
-                className="google-setup-pill"
+                className="guest-badge"
                 data-testid="google-setup-note"
                 title="Set GOOGLE_CLIENT_ID on the server to enable Google Sign-In"
               >
-                Guest •{' '}
+                Guest ·{' '}
                 <span data-testid="player-xp-text">{levelInfo.xp} XP</span>
               </span>
             )}
           </div>
-        </header>
+        </div>
+      </header>
 
+      <main className="main-wrap">
         {achievementToast && (
           <div
-            className="alert alert-success toast-banner"
+            className="banner banner-success toast-banner"
             role="status"
             data-testid="achievement-toast"
           >
-            {achievementToast.icon} Achievement Unlocked:{' '}
-            <strong>{achievementToast.title}</strong> (+20 XP)
+            {typeof achievementToast === 'string' ? (
+              achievementToast
+            ) : (
+              <>
+                {achievementToast.icon} Achievement Unlocked:{' '}
+                <strong>{achievementToast.title}</strong> (+20 XP)
+              </>
+            )}
           </div>
         )}
 
         {incomingInvite && (
           <div
-            className="alert alert-info invite-toast"
+            className="banner banner-info invite-toast"
             role="alert"
             data-testid="incoming-room-invite"
           >
@@ -1784,7 +2025,7 @@ export default function App() {
           <div className="form-stack">
             {inviteCode && inviteStatus?.checked && (
               <div
-                className={`alert ${inviteStatus.exists ? 'alert-info' : 'alert-error'}`}
+                className={`banner ${inviteStatus.exists ? 'banner-info' : 'banner-error'}`}
                 data-testid="invite-banner"
               >
                 {inviteStatus.exists
@@ -1794,18 +2035,18 @@ export default function App() {
             )}
 
             {lobbyError && (
-              <div className="alert alert-error" role="alert">
+              <div className="banner banner-error" role="alert">
                 {lobbyError}
               </div>
             )}
 
-            <div className="bento-grid-2">
+            <div className="split-layout">
               <section className="panel form-stack" aria-label="Create a room">
                 <div className="panel-header">
                   <div>
-                    <h2 className="panel-title">Create a Match</h2>
+                    <h1 className="panel-title">Create a Match</h1>
                     <p className="panel-subtitle">
-                      Configure your table rules and invite up to 8 players.
+                      Use all 4 cards once with + − × ÷ ( ). Invite up to 8 players.
                     </p>
                   </div>
                 </div>
@@ -1827,7 +2068,7 @@ export default function App() {
                   <div className="field-label">
                     <span>Round Time Limit</span>
                     <div
-                      className="chip-group"
+                      className="seg-control"
                       role="group"
                       aria-label="Round time limit"
                       data-testid="time-limit-options"
@@ -1836,7 +2077,7 @@ export default function App() {
                         <button
                           key={opt.label}
                           type="button"
-                          className={`chip-btn ${roundDurationMs === opt.value ? 'active' : ''}`}
+                          className={`seg-btn ${roundDurationMs === opt.value ? 'active' : ''}`}
                           data-testid={`time-limit-${opt.value === null ? 'none' : opt.value / 1000}`}
                           onClick={() => setRoundDurationMs(opt.value)}
                         >
@@ -1849,7 +2090,7 @@ export default function App() {
                   <div className="field-label">
                     <span>Difficulty</span>
                     <div
-                      className="chip-group"
+                      className="seg-control"
                       role="group"
                       aria-label="Hand difficulty"
                       data-testid="difficulty-options"
@@ -1858,7 +2099,7 @@ export default function App() {
                         <button
                           key={opt.value}
                           type="button"
-                          className={`chip-btn ${difficulty === opt.value ? 'active' : ''}`}
+                          className={`seg-btn ${difficulty === opt.value ? 'active' : ''}`}
                           data-testid={`difficulty-${opt.value}`}
                           onClick={() => setDifficulty(opt.value)}
                         >
@@ -1941,8 +2182,8 @@ export default function App() {
                   </form>
                 </section>
 
-                <section className="daily-promo-card" aria-label="Daily challenge">
-                  <span className="daily-promo-eyebrow">
+                <section className="daily-callout" aria-label="Daily challenge">
+                  <span className="daily-callout-eyebrow">
                     Solo Ranked Puzzle
                   </span>
                   <h3 className="panel-title">Today&apos;s Daily Challenge</h3>
@@ -1955,7 +2196,8 @@ export default function App() {
                     className="btn btn-primary"
                     onClick={handleOpenDaily}
                   >
-                    📅 Play Daily Challenge
+                    <Icon name="calendar" size={15} />
+                    <span>Play Daily Challenge</span>
                   </button>
                 </section>
               </div>
@@ -1965,9 +2207,9 @@ export default function App() {
 
         {/* ==================== LOBBY VIEW ==================== */}
         {room && room.phase === 'lobby' && (
-          <section className="bento-grid-2" data-testid="lobby-view">
+          <section className="split-layout" data-testid="lobby-view">
             <div className="panel form-stack">
-              <div className="room-code-hero">
+              <div className="code-block">
                 <div>
                   <div className="helper-note">Room Code</div>
                   <div
@@ -1984,7 +2226,8 @@ export default function App() {
                     data-testid="copy-invite-btn"
                     onClick={handleCopyInvite}
                   >
-                    {copiedLink ? '✓ Copied!' : 'Copy Invite Link'}
+                    <Icon name={copiedLink ? 'check' : 'copy'} size={15} />
+                    <span>{copiedLink ? 'Copied' : 'Copy Invite Link'}</span>
                   </button>
                   <button
                     type="button"
@@ -2004,14 +2247,14 @@ export default function App() {
 
               <div className="form-stack">
                 <div className="panel-header" style={{ marginBottom: 0 }}>
-                  <h3 className="panel-title">
+                  <h2 className="panel-title">
                     Players ({room.players.length}/{room.maxPlayers})
-                  </h3>
+                  </h2>
                   <span className="helper-note">Min {room.minPlayersToStart} to start</span>
                 </div>
-                <ul className="player-list" data-testid="lobby-player-list">
+                <ul className="list-table" data-testid="lobby-player-list">
                   {room.players.map((p) => (
-                    <li key={p.id} className="player-row">
+                    <li key={p.id} className="list-row">
                       <span className="player-name">
                         <span className="avatar-circle" aria-hidden="true">
                           {p.nickname.slice(0, 1).toUpperCase()}
@@ -2027,13 +2270,17 @@ export default function App() {
                           <span className="pill pill-offline">Reconnecting</span>
                         )}
                       </span>
-                      <span className="helper-note">Ready</span>
+                      <span
+                        className={`status-dot ${p.connected ? 'online' : 'offline'}`}
+                        title={p.connected ? 'Connected' : 'Reconnecting'}
+                        aria-label={p.connected ? 'Connected' : 'Reconnecting'}
+                      />
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <div className="reaction-row" data-testid="lobby-reaction-bar">
+              <div className="reaction-strip" data-testid="lobby-reaction-bar">
                 <div
                   className="reaction-bar"
                   role="group"
@@ -2082,12 +2329,12 @@ export default function App() {
                 >
                   <div className="field-label">
                     <span>Round Time Limit</span>
-                    <div className="chip-group">
+                    <div className="seg-control">
                       {TIME_OPTIONS.map((opt) => (
                         <button
                           key={opt.label}
                           type="button"
-                          className={`chip-btn ${room.roundDurationMs === opt.value ? 'active' : ''}`}
+                          className={`seg-btn ${room.roundDurationMs === opt.value ? 'active' : ''}`}
                           onClick={() =>
                             handleUpdateRoomSettings({
                               roundDurationMs: opt.value
@@ -2101,12 +2348,12 @@ export default function App() {
                   </div>
                   <div className="field-label">
                     <span>Difficulty</span>
-                    <div className="chip-group">
+                    <div className="seg-control">
                       {DIFFICULTY_OPTIONS.map((opt) => (
                         <button
                           key={opt.value}
                           type="button"
-                          className={`chip-btn ${(room.difficulty || 'all') === opt.value ? 'active' : ''}`}
+                          className={`seg-btn ${(room.difficulty || 'all') === opt.value ? 'active' : ''}`}
                           onClick={() =>
                             handleUpdateRoomSettings({ difficulty: opt.value })
                           }
@@ -2136,14 +2383,14 @@ export default function App() {
                 </div>
               )}
 
-              <div className="alert alert-info">
-                <strong>{room.totalRounds} rounds</strong> ×{' '}
-                {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'} •
+              <div className="banner banner-info">
+                <strong>{room.totalRounds} rounds</strong> ·{' '}
+                {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'} ·
                 Difficulty:{' '}
                 <strong style={{ textTransform: 'capitalize' }}>
                   {room.difficulty || 'all'}
                 </strong>{' '}
-                • Target:{' '}
+                · Target:{' '}
                 <strong>
                   {room.targetMode === 'random'
                     ? 'Random per round'
@@ -2162,7 +2409,8 @@ export default function App() {
                   !isHost || room.players.length < room.minPlayersToStart
                 }
               >
-                Start Game
+                <Icon name="play" size={15} />
+                <span>Start Game</span>
               </button>
 
               {!isHost && (
@@ -2189,8 +2437,8 @@ export default function App() {
 
         {/* ==================== ACTIVE GAME VIEW ==================== */}
         {room && (isPlaying || isRoundOver) && (
-          <div className="arena-shell">
-            <div className="arena-topbar">
+          <div className="arena">
+            <div className="arena-bar">
               <div className="arena-meta">
                 <span className="round-badge" data-testid="round-indicator">
                   Round {room.roundNumber} / {room.totalRounds}
@@ -2199,12 +2447,29 @@ export default function App() {
                   Target: {activeTarget}
                 </span>
                 {hasTimeLimit ? (
-                  <span
-                    className={`timer-pill ${remainingSec <= 10 ? 'urgent' : ''}`}
-                    data-testid="round-timer"
-                  >
-                    {remainingSec}s
-                  </span>
+                  <div className="arena-timer-group">
+                    <span
+                      className={`timer-pill ${remainingSec <= 10 ? 'urgent' : ''}`}
+                      data-testid="round-timer"
+                    >
+                      {remainingSec}s
+                    </span>
+                    <div className="arena-timer-track" aria-hidden="true">
+                      <div
+                        className={`arena-timer-fill ${remainingSec <= 10 ? 'urgent' : ''}`}
+                        style={{
+                          width: `${
+                            maxRoundSec > 0
+                              ? Math.max(
+                                  0,
+                                  Math.min(100, (remainingSec / maxRoundSec) * 100)
+                                )
+                              : 0
+                          }%`
+                        }}
+                      />
+                    </div>
+                  </div>
                 ) : (
                   <span className="timer-pill" data-testid="round-timer">
                     Untimed
@@ -2220,9 +2485,12 @@ export default function App() {
                     data-testid="vote-skip-btn"
                     onClick={handleVoteSkip}
                   >
-                    {me?.votedSkip ? 'Voted Skip' : 'Vote to Skip'} (
-                    {room.currentRound?.skipVotesCount ?? 0}/
-                    {room.currentRound?.skipVotesNeeded ?? 1})
+                    <Icon name="skip" size={15} />
+                    <span>
+                      {me?.votedSkip ? 'Voted Skip' : 'Vote to Skip'} (
+                      {room.currentRound?.skipVotesCount ?? 0}/
+                      {room.currentRound?.skipVotesNeeded ?? 1})
+                    </span>
                   </button>
                 )}
                 <button
@@ -2231,7 +2499,8 @@ export default function App() {
                   data-testid="copy-invite-btn"
                   onClick={handleCopyInvite}
                 >
-                  {copiedLink ? '✓ Copied!' : 'Invite'}
+                  <Icon name={copiedLink ? 'check' : 'copy'} size={15} />
+                  <span>{copiedLink ? 'Copied' : 'Invite'}</span>
                 </button>
                 <button
                   type="button"
@@ -2244,14 +2513,14 @@ export default function App() {
               </div>
             </div>
 
-            <div className="scoreboard-strip" data-testid="scoreboard">
+            <div className="scoreboard" data-testid="scoreboard">
               {room.players.map((p) => (
                 <div
                   key={p.id}
-                  className={`score-chip ${p.id === me?.id ? 'is-me' : ''}`}
+                  className={`score-cell ${p.id === me?.id ? 'is-me' : ''}`}
                   data-testid={`score-player-${p.nickname}`}
                 >
-                  <div className="score-chip-name">
+                  <div className="score-cell-name">
                     <strong>
                       {p.nickname} {p.id === me?.id ? '(You)' : ''}
                     </strong>
@@ -2260,26 +2529,30 @@ export default function App() {
                         className="pill pill-streak"
                         data-testid={`streak-badge-${p.nickname}`}
                       >
-                        🔥 {p.streak}-Win Streak
+                        {p.streak}-Win Streak
                       </span>
                     )}
                     {p.votedSkip && isPlaying && (
                       <span className="helper-note">Voted skip</span>
                     )}
                   </div>
-                  <span className="score-chip-pts">{p.score}</span>
+                  <span className="score-cell-pts">{p.score}</span>
                 </div>
               ))}
             </div>
 
-            <section className="table-surface">
+            <section className="board-stage">
               <div className="table-header-row">
                 <div className="target-hero" data-testid="table-target-banner">
                   <span className="target-hero-label">Make</span>
                   <span className="target-hero-value">{activeTarget}</span>
                 </div>
 
-                <div className="reaction-bar" role="group" aria-label="Send reaction">
+                <div
+                  className="reaction-strip"
+                  role="group"
+                  aria-label="Send reaction"
+                >
                   {REACTION_EMOJIS.map((emoji) => (
                     <button
                       key={emoji}
@@ -2315,7 +2588,7 @@ export default function App() {
                 const isLastRound = room.roundNumber >= room.totalRounds;
                 return (
                   <div
-                    className={`alert ${rr.outcome === 'won' ? 'alert-success' : 'alert-info'} form-stack`}
+                    className={`banner ${rr.outcome === 'won' ? 'banner-success' : 'banner-info'} form-stack`}
                     data-testid="round-result-banner"
                   >
                     <div>
@@ -2378,7 +2651,7 @@ export default function App() {
                 );
               })()}
 
-              <div className="cards-grid" data-testid="cards-grid">
+              <div className="cards-row" data-testid="cards-grid">
                 {room.currentRound?.cards.map((card) => {
                   const isUsed = usedCardIds.has(card.id);
                   const disabled = !isPlaying || isUsed;
@@ -2416,98 +2689,119 @@ export default function App() {
                         <span className="card-rank">{card.rank}</span>
                         <span className="card-suit">{card.symbol}</span>
                       </div>
-
-                      {isUsed && (
-                        <div className="used-stamp">
-                          <span>USED</span>
-                        </div>
-                      )}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="builder-tray">
-                <div
-                  className="expression-box"
-                  data-testid="expression-display"
-                  onClick={(e) => {
-                    if (!isPlaying) return;
-                    if (tokens.length === 0) {
-                      setCursorIndex(0);
-                      return;
-                    }
-                    const firstTokEl = e.currentTarget.querySelector(
-                      '[data-token-index="0"]'
-                    );
-                    if (
-                      firstTokEl &&
-                      e.clientX < firstTokEl.getBoundingClientRect().left
-                    ) {
-                      setCursorIndex(0);
-                    } else {
-                      setCursorIndex(tokens.length);
-                    }
-                  }}
-                >
-                  {tokens.length > 0 ? (
-                    <span className="expression-text">
-                      {tokens.map((tok, idx) => {
-                        const text =
-                          tok.type === 'op'
-                            ? tok.value
-                            : tok.type === 'card'
-                              ? String(tok.numericValue)
-                              : tok.value;
-                        return (
-                          <React.Fragment
-                            key={`${idx}-${tok.type}-${tok.cardId || tok.value}`}
-                          >
-                            {isPlaying && safeCursorIndex === idx && (
-                              <span
-                                className="expression-cursor"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <button
-                              type="button"
-                              data-token-index={idx}
-                              className={`expression-token-btn ${tok.type === 'op' ? 'op' : ''}`}
-                              disabled={!isPlaying}
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                if (!isPlaying) return;
-                                const rect =
-                                  ev.currentTarget.getBoundingClientRect();
-                                const clickLeft =
-                                  ev.clientX < rect.left + rect.width / 2;
-                                setCursorIndex(clickLeft ? idx : idx + 1);
-                              }}
-                              title="Click left/right side to position cursor"
+              <div className="command-dock">
+                <div className="expr-bar">
+                  <div
+                    className="expression-box"
+                    data-testid="expression-display"
+                    onClick={(e) => {
+                      if (!isPlaying) return;
+                      if (tokens.length === 0) {
+                        setCursorIndex(0);
+                        return;
+                      }
+                      const firstTokEl = e.currentTarget.querySelector(
+                        '[data-token-index="0"]'
+                      );
+                      if (
+                        firstTokEl &&
+                        e.clientX < firstTokEl.getBoundingClientRect().left
+                      ) {
+                        setCursorIndex(0);
+                      } else {
+                        setCursorIndex(tokens.length);
+                      }
+                    }}
+                  >
+                    {tokens.length > 0 ? (
+                      <span className="expression-text">
+                        {tokens.map((tok, idx) => {
+                          const text =
+                            tok.type === 'op'
+                              ? tok.value
+                              : tok.type === 'card'
+                                ? String(tok.numericValue)
+                                : tok.value;
+                          return (
+                            <React.Fragment
+                              key={`${idx}-${tok.type}-${tok.cardId || tok.value}`}
                             >
-                              {text}
-                            </button>
-                          </React.Fragment>
-                        );
-                      })}
-                      {isPlaying && safeCursorIndex === tokens.length && (
-                        <span
-                          className="expression-cursor"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
-                  ) : (
-                    <span className="expression-placeholder">
-                      Tap cards &amp; operators (or type on keyboard) to build{' '}
-                      {activeTarget}…
-                    </span>
-                  )}
+                              {isPlaying && safeCursorIndex === idx && (
+                                <span
+                                  className="expression-cursor"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <button
+                                type="button"
+                                data-token-index={idx}
+                                className={`expression-token-btn ${tok.type === 'op' ? 'op' : ''}`}
+                                disabled={!isPlaying}
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  if (!isPlaying) return;
+                                  const rect =
+                                    ev.currentTarget.getBoundingClientRect();
+                                  const clickLeft =
+                                    ev.clientX < rect.left + rect.width / 2;
+                                  setCursorIndex(clickLeft ? idx : idx + 1);
+                                }}
+                                title="Click left/right side to position cursor"
+                              >
+                                {text}
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
+                        {isPlaying && safeCursorIndex === tokens.length && (
+                          <span
+                            className="expression-cursor"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </span>
+                    ) : (
+                      <span className="expression-placeholder">
+                        Tap cards &amp; operators (or type on keyboard) to build{' '}
+                        {activeTarget}…
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="expr-bar-actions">
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      data-testid="undo-btn"
+                      disabled={!isPlaying || safeCursorIndex === 0}
+                      onClick={handleUndo}
+                      title="Undo (Backspace)"
+                      aria-label="Undo"
+                    >
+                      <Icon name="undo" size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      data-testid="clear-btn"
+                      disabled={!isPlaying || tokens.length === 0}
+                      onClick={handleClear}
+                      title="Clear (Esc)"
+                      aria-label="Clear"
+                    >
+                      <Icon name="trash" size={15} />
+                    </button>
+                  </div>
                 </div>
 
                 {privateFeedback && (
                   <div
-                    className="alert alert-error"
+                    className="banner banner-error"
                     role="alert"
                     data-testid="private-feedback"
                   >
@@ -2516,19 +2810,19 @@ export default function App() {
                 )}
 
                 <p className="helper-note" data-testid="builder-hint">
-                  Use all 4 cards •{' '}
+                  Use all 4 cards ·{' '}
                   {canSubmit
                     ? `Ready! Press Enter or Submit = ${activeTarget}`
                     : 'Shortcuts: 1–9, 0(10), A/J/Q/K, +-*/, (), Backspace, Esc, Enter'}
                 </p>
 
-                <div className="keypad-row">
-                  <div className="operators-group">
+                <div className="dock-controls">
+                  <div className="op-strip">
                     {['+', '-', '*', '/'].map((op) => (
                       <button
                         key={op}
                         type="button"
-                        className="op-btn"
+                        className="op-key"
                         data-testid={`op-${op}`}
                         disabled={!isPlaying}
                         onClick={() => handleTapOp(op)}
@@ -2538,53 +2832,33 @@ export default function App() {
                     ))}
                     <button
                       type="button"
-                      className="op-btn"
+                      className="op-key"
                       data-testid="op-("
                       disabled={!isPlaying}
-                      onClick={() => handleTapOp('(')}
+                      onClick={() => handleTapParen('(')}
                     >
                       (
                     </button>
                     <button
                       type="button"
-                      className="op-btn"
+                      className="op-key"
                       data-testid="op-)"
                       disabled={!isPlaying}
-                      onClick={() => handleTapOp(')')}
+                      onClick={() => handleTapParen(')')}
                     >
                       )
                     </button>
                   </div>
 
-                  <div className="action-group">
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      data-testid="undo-btn"
-                      disabled={!isPlaying || safeCursorIndex === 0}
-                      onClick={handleUndo}
-                    >
-                      Undo
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      data-testid="clear-btn"
-                      disabled={!isPlaying || tokens.length === 0}
-                      onClick={handleClear}
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      data-testid="submit-btn"
-                      disabled={!canSubmit || submitting}
-                      onClick={handleSubmit}
-                    >
-                      {submitting ? 'Checking…' : `Submit = ${activeTarget}`}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    data-testid="submit-btn"
+                    disabled={!canSubmit || submitting}
+                    onClick={handleSubmit}
+                  >
+                    {submitting ? 'Checking…' : `Submit = ${activeTarget}`}
+                  </button>
                 </div>
               </div>
             </section>
@@ -2598,16 +2872,16 @@ export default function App() {
               <div className="panel-header" style={{ marginBottom: 0 }}>
                 <h2 className="panel-title" data-testid="match-winner-heading">
                   {room.matchResult.isTie
-                    ? `🏆 It's a Tie! (${room.matchResult.winners
+                    ? `It's a Tie (${room.matchResult.winners
                         .map((w) => w.nickname)
                         .join(' & ')})`
-                    : `🏆 Winner: ${room.matchResult.winners[0]?.nickname}!`}
+                    : `Winner: ${room.matchResult.winners[0]?.nickname}`}
                 </h2>
                 <span className="pill pill-host">Match Complete</span>
               </div>
 
               {room.roundResult && (
-                <div className="alert alert-info">
+                <div className="banner banner-info">
                   Final Round ({room.totalRounds}){' '}
                   {room.roundResult.outcome === 'won'
                     ? `won by ${room.roundResult.winnerNickname} with ${room.roundResult.winningExpression} = ${room.roundResult.targetNumber ?? activeTarget}`
@@ -2623,9 +2897,11 @@ export default function App() {
                       {room.matchResult.mvpAwards.map((award, idx) => (
                         <div
                           key={award.id || `${award.title || award.award}-${idx}`}
-                          className="mvp-card"
+                          className="mvp-item"
                         >
-                          <span className="mvp-icon">{award.icon || '🏅'}</span>
+                          <span className="mvp-icon">
+                            {award.icon || <Icon name="award" size={18} />}
+                          </span>
                           <div>
                             <div className="mvp-title">
                               {award.title || award.award || 'MVP'}
@@ -2633,7 +2909,7 @@ export default function App() {
                             <div className="helper-note">
                               <strong>{award.nickname}</strong>
                               {award.detail || award.value
-                                ? ` • ${award.detail || award.value}`
+                                ? ` · ${award.detail || award.value}`
                                 : ''}
                             </div>
                           </div>
@@ -2644,21 +2920,19 @@ export default function App() {
                 )}
             </div>
 
-            <div className="bento-grid-2 equal">
+            <div className="split-layout equal">
               <div className="panel form-stack">
                 <h3 className="panel-title">Final Scoreboard</h3>
-                <ul className="standings-list" data-testid="final-standings">
+                <ul className="list-table" data-testid="final-standings">
                   {room.matchResult.standings.map((p, idx) => {
                     const isTop = p.score === room.matchResult.topScore;
-                    const medal =
-                      idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
                     return (
                       <li
                         key={p.id}
-                        className={`standing-row ${isTop ? 'winner' : ''}`}
+                        className={`list-row ${isTop ? 'winner' : ''}`}
                       >
                         <span className="player-name">
-                          <span>{medal}</span>
+                          <span className="mono">#{idx + 1}</span>
                           <span>{p.nickname}</span>
                           {p.id === me?.id && (
                             <span className="pill pill-you">You</span>
@@ -2668,7 +2942,7 @@ export default function App() {
                           )}
                           {p.bestStreak >= 2 && (
                             <span className="pill pill-streak">
-                              🔥 {p.bestStreak} Streak
+                              {p.bestStreak} Streak
                             </span>
                           )}
                         </span>
@@ -2688,12 +2962,12 @@ export default function App() {
                   >
                     <div className="field-label">
                       <span>Round Time Limit</span>
-                      <div className="chip-group">
+                      <div className="seg-control">
                         {TIME_OPTIONS.map((opt) => (
                           <button
                             key={opt.label}
                             type="button"
-                            className={`chip-btn ${rematchDurationMs === opt.value ? 'active' : ''}`}
+                            className={`seg-btn ${rematchDurationMs === opt.value ? 'active' : ''}`}
                             onClick={() => setRematchDurationMs(opt.value)}
                           >
                             {opt.label}
@@ -2703,12 +2977,12 @@ export default function App() {
                     </div>
                     <div className="field-label">
                       <span>Difficulty</span>
-                      <div className="chip-group">
+                      <div className="seg-control">
                         {DIFFICULTY_OPTIONS.map((opt) => (
                           <button
                             key={opt.value}
                             type="button"
-                            className={`chip-btn ${rematchDifficulty === opt.value ? 'active' : ''}`}
+                            className={`seg-btn ${rematchDifficulty === opt.value ? 'active' : ''}`}
                             onClick={() => setRematchDifficulty(opt.value)}
                           >
                             {opt.label}
@@ -2742,16 +3016,22 @@ export default function App() {
                   </p>
                 )}
 
+                {lobbyError && (
+                  <div className="banner banner-error" role="alert">
+                    {lobbyError}
+                  </div>
+                )}
+
                 <div className="lobby-actions">
                   <button
                     type="button"
                     className="btn btn-primary"
                     data-testid="play-again-btn"
-                    disabled={!isHost}
+                    disabled={!isHost || !connected || busyAction}
                     onClick={handlePlayAgain}
                     style={{ flex: 1 }}
                   >
-                    Play Again
+                    {busyAction ? 'Starting Rematch…' : 'Play Again'}
                   </button>
                   <button
                     type="button"
@@ -2766,13 +3046,13 @@ export default function App() {
             </div>
           </section>
         )}
-      </div>
+      </main>
 
       {/* ==================== NATIVE <dialog> MODALS ==================== */}
       <StudioDialog
         open={showAchievements}
         onClose={() => setShowAchievements(false)}
-        title={`Profile & Achievements • Lv. ${levelInfo.level} ${levelInfo.title}`}
+        title={`Profile & Achievements · Lv. ${levelInfo.level} ${levelInfo.title}`}
         testId="achievements-panel"
       >
         <div className="form-stack">
@@ -2786,8 +3066,8 @@ export default function App() {
           </div>
           <div className="helper-note">
             {levelInfo.xp} XP ({levelInfo.currentLevelXp}/{levelInfo.nextLevelXp}{' '}
-            to next level) • Solved: {stats.roundsSolved} • Matches:{' '}
-            {stats.matchesPlayed} • Wins: {stats.matchesWon}
+            to next level) · Solved: {stats.roundsSolved} · Matches:{' '}
+            {stats.matchesPlayed} · Wins: {stats.matchesWon}
           </div>
 
           <div className="stats-summary-grid" data-testid="stats-breakdown">
@@ -2909,7 +3189,7 @@ export default function App() {
                     ? effectiveTheme === t.id
                       ? 'Active'
                       : 'Unlocked'
-                    : `🔒 Unlocks at Lv.${t.unlockLevel}`}
+                    : `Unlocks at Lv.${t.unlockLevel}`}
                 </span>
               </button>
             );
@@ -2920,10 +3200,10 @@ export default function App() {
       <StudioDialog
         open={leaderboardOpen}
         onClose={() => setLeaderboardOpen(false)}
-        title="🏆 Global & Daily Leaderboards"
+        title="Global & Daily Leaderboards"
         testId="leaderboard-panel"
       >
-        <div className="chip-group" role="tablist">
+        <div className="seg-control" role="tablist">
           {[
             { id: 'xp', label: 'Top XP' },
             { id: 'fastest', label: 'Fastest Solve' },
@@ -2935,7 +3215,7 @@ export default function App() {
               type="button"
               role="tab"
               aria-selected={leaderboardTab === tab.id}
-              className={`chip-btn ${leaderboardTab === tab.id ? 'active' : ''}`}
+              className={`seg-btn ${leaderboardTab === tab.id ? 'active' : ''}`}
               data-testid={`leaderboard-tab-${tab.id}`}
               onClick={() => setLeaderboardTab(tab.id)}
             >
@@ -2946,7 +3226,7 @@ export default function App() {
 
         {leaderboardLoading && <p className="helper-note">Loading…</p>}
         {leaderboardError && (
-          <div className="alert alert-error">{leaderboardError}</div>
+          <div className="banner banner-error">{leaderboardError}</div>
         )}
         {!leaderboardLoading && !leaderboardError && (
           <>
@@ -2955,14 +3235,14 @@ export default function App() {
                 No entries yet. Sign in or complete a Daily Challenge to appear!
               </p>
             ) : (
-              <ul className="standings-list" data-testid="leaderboard-list">
+              <ul className="list-table" data-testid="leaderboard-list">
                 {leaderboardList.map((row, idx) => (
                   <li
                     key={row.id || row.sub || `${row.nickname || row.name}-${idx}`}
-                    className="standing-row"
+                    className="list-row"
                   >
                     <span className="player-name">
-                      <strong>#{idx + 1}</strong>
+                      <strong className="mono">#{idx + 1}</strong>
                       <span>{row.nickname || row.name || 'Player'}</span>
                       {row.level != null && (
                         <span className="pill pill-you">Lv. {row.level}</span>
@@ -2990,13 +3270,13 @@ export default function App() {
       <StudioDialog
         open={dailyOpen}
         onClose={() => setDailyOpen(false)}
-        title={`📅 Daily Challenge${dailyData?.date ? ` • ${dailyData.date}` : ''}`}
+        title={`Daily Challenge${dailyData?.date ? ` · ${dailyData.date}` : ''}`}
         testId="daily-challenge-panel"
       >
         {dailyLoading && (
           <p className="helper-note">Loading today&apos;s hand…</p>
         )}
-        {dailyError && <div className="alert alert-error">{dailyError}</div>}
+        {dailyError && <div className="banner banner-error">{dailyError}</div>}
 
         {dailyData && (
           <div className="form-stack">
@@ -3014,7 +3294,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="cards-grid" data-testid="daily-cards-grid">
+            <div className="cards-row" data-testid="daily-cards-grid">
               {(dailyData.cards || []).map((card) => {
                 const isUsed = dailyUsedCardIds.has(card.id);
                 return (
@@ -3024,7 +3304,7 @@ export default function App() {
                     className={`playing-card ${card.color} ${isUsed ? 'used' : ''}`}
                     data-testid={`daily-card-${card.id}`}
                     disabled={!dailyCanPlay || isUsed}
-                    onClick={() => handleTapDailyCard(card)}
+                    onClick={() => handleDailyTapCard(card)}
                   >
                     <div className="card-corner">
                       <span className="card-rank">{card.rank}</span>
@@ -3040,18 +3320,13 @@ export default function App() {
                       <span className="card-rank">{card.rank}</span>
                       <span className="card-suit">{card.symbol}</span>
                     </div>
-                    {isUsed && (
-                      <div className="used-stamp">
-                        <span>USED</span>
-                      </div>
-                    )}
                   </button>
                 );
               })}
             </div>
 
             {dailyData.alreadySolved ? (
-              <div className="alert alert-success" data-testid="daily-solved-banner">
+              <div className="banner banner-success" data-testid="daily-solved-banner">
                 Solved in{' '}
                 {dailyData.solveTimeMs
                   ? `${(dailyData.solveTimeMs / 1000).toFixed(2)}s`
@@ -3064,35 +3339,60 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <div className="builder-tray">
-                <div
-                  className="expression-box"
-                  data-testid="daily-expression-display"
-                >
-                  {dailyTokens.length > 0 ? (
-                    <span className="expression-text">
-                      {dailyTokens.map((tok, idx) => (
-                        <span
-                          key={`${idx}-${tok.type}-${tok.cardId || tok.value}`}
-                          className={`expression-token-btn ${tok.type === 'op' ? 'op' : ''}`}
-                        >
-                          {tok.type === 'card'
-                            ? String(tok.numericValue)
-                            : tok.value}
-                        </span>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="expression-placeholder">
-                      Tap cards &amp; operators (or type on keyboard) to make{' '}
-                      {dailyData.targetNumber ?? 24}…
-                    </span>
-                  )}
+              <div className="command-dock">
+                <div className="expr-bar">
+                  <div
+                    className="expression-box"
+                    data-testid="daily-expression-display"
+                  >
+                    {dailyTokens.length > 0 ? (
+                      <span className="expression-text">
+                        {dailyTokens.map((tok, idx) => (
+                          <span
+                            key={`${idx}-${tok.type}-${tok.cardId || tok.value}`}
+                            className={`expression-token-btn ${tok.type === 'op' ? 'op' : ''}`}
+                          >
+                            {tok.type === 'card'
+                              ? String(tok.numericValue)
+                              : tok.value}
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="expression-placeholder">
+                        Tap cards &amp; operators (or type on keyboard) to make{' '}
+                        {dailyData.targetNumber ?? 24}…
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="expr-bar-actions">
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      disabled={!dailyCanPlay || dailyCursorIndex === 0}
+                      onClick={handleDailyUndo}
+                      title="Undo (Backspace)"
+                      aria-label="Undo"
+                    >
+                      <Icon name="undo" size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      disabled={!dailyCanPlay || dailyTokens.length === 0}
+                      onClick={handleDailyClear}
+                      title="Clear (Esc)"
+                      aria-label="Clear"
+                    >
+                      <Icon name="trash" size={15} />
+                    </button>
+                  </div>
                 </div>
 
                 {dailyFeedback && (
                   <div
-                    className="alert alert-error"
+                    className="banner banner-error"
                     role="alert"
                     data-testid="daily-feedback"
                   >
@@ -3100,47 +3400,33 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="keypad-row">
-                  <div className="operators-group">
+                <div className="dock-controls">
+                  <div className="op-strip">
                     {['+', '-', '*', '/', '(', ')'].map((op) => (
                       <button
                         key={op}
                         type="button"
-                        className="op-btn"
+                        className="op-key"
                         disabled={!dailyCanPlay}
-                        onClick={() => handleTapDailyOp(op)}
+                        onClick={() =>
+                          op === '(' || op === ')'
+                            ? insertDailyToken({ type: 'paren', value: op })
+                            : insertDailyToken({ type: 'op', value: op })
+                        }
                       >
                         {op === '*' ? '×' : op === '/' ? '÷' : op}
                       </button>
                     ))}
                   </div>
-                  <div className="action-group">
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={!dailyCanPlay || dailyCursorIndex === 0}
-                      onClick={handleDailyUndo}
-                    >
-                      Undo
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={!dailyCanPlay || dailyTokens.length === 0}
-                      onClick={handleDailyClear}
-                    >
-                      Clear
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      data-testid="daily-submit-btn"
-                      disabled={!dailyCanSubmit || dailySubmitting}
-                      onClick={handleDailySubmit}
-                    >
-                      {dailySubmitting ? 'Checking…' : 'Submit'}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    data-testid="daily-submit-btn"
+                    disabled={!dailyCanSubmit || dailySubmitting}
+                    onClick={handleDailySubmit}
+                  >
+                    {dailySubmitting ? 'Checking…' : 'Submit'}
+                  </button>
                 </div>
               </div>
             )}
@@ -3150,16 +3436,16 @@ export default function App() {
                 <div className="form-stack">
                   <h3 className="panel-title">Today&apos;s Fastest Solvers</h3>
                   <ul
-                    className="standings-list"
+                    className="list-table"
                     data-testid="daily-leaderboard-list"
                   >
                     {dailyData.leaderboard.map((row, idx) => (
                       <li
                         key={`${row.nickname}-${idx}`}
-                        className="standing-row"
+                        className="list-row"
                       >
                         <span className="player-name">
-                          <strong>#{idx + 1}</strong>
+                          <strong className="mono">#{idx + 1}</strong>
                           <span>{row.nickname}</span>
                         </span>
                         <span className="helper-note mono">
@@ -3177,7 +3463,7 @@ export default function App() {
       <StudioDialog
         open={showFriends}
         onClose={() => setShowFriends(false)}
-        title="👥 Friends & Invites"
+        title="Friends & Invites"
         testId="friends-panel"
       >
         {googleUser && (friendsState?.friendCode || googleUser.friendCode) && (
@@ -3192,13 +3478,14 @@ export default function App() {
               data-testid="copy-friend-code-btn"
               onClick={handleCopyFriendCode}
             >
-              {copiedFriendCode ? '✓ Copied!' : 'Copy'}
+              <Icon name={copiedFriendCode ? 'check' : 'copy'} size={15} />
+              <span>{copiedFriendCode ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
         )}
 
         {!googleUser ? (
-          <div className="alert alert-info" data-testid="friends-signin-prompt">
+          <div className="banner banner-info" data-testid="friends-signin-prompt">
             Sign in with Google above to get your Friend Code, add friends, see
             when they&apos;re online, and join or invite them in one click.
           </div>
@@ -3219,13 +3506,14 @@ export default function App() {
                 data-testid="send-friend-req-btn"
                 disabled={!friendQuery.trim()}
               >
-                Add Friend
+                <Icon name="plus" size={15} />
+                <span>Add Friend</span>
               </button>
             </form>
 
             {friendMsg && (
               <div
-                className={`alert ${friendMsg.ok ? 'alert-success' : 'alert-error'}`}
+                className={`banner ${friendMsg.ok ? 'banner-success' : 'banner-error'}`}
                 data-testid="friend-msg"
               >
                 {friendMsg.text}
@@ -3237,9 +3525,9 @@ export default function App() {
                 <div className="helper-note">
                   Incoming Requests ({friendsState.incomingRequests.length})
                 </div>
-                <ul className="player-list" data-testid="incoming-friend-requests">
+                <ul className="list-table" data-testid="incoming-friend-requests">
                   {friendsState.incomingRequests.map((req) => (
-                    <li key={req.fromSub} className="player-row">
+                    <li key={req.fromSub} className="list-row">
                       <span className="player-name">
                         {req.fromPicture && (
                           <img
@@ -3284,7 +3572,7 @@ export default function App() {
                   code/email above!
                 </p>
               ) : (
-                <ul className="player-list" data-testid="friends-list">
+                <ul className="list-table" data-testid="friends-list">
                   {friendsState.friends.map((f) => {
                     const canJoinFriend =
                       f.activeRoom && f.activeRoom.roomCode !== room?.roomCode;
@@ -3294,7 +3582,7 @@ export default function App() {
                         f.activeRoom?.roomCode !== room.roomCode
                     );
                     return (
-                      <li key={f.sub} className="player-row">
+                      <li key={f.sub} className="list-row">
                         <span className="player-name">
                           {f.picture && (
                             <img
@@ -3307,10 +3595,10 @@ export default function App() {
                           <span>{f.name}</span>
                           <span className="pill pill-host">Lv.{f.level}</span>
                           <span
-                            className={`pill ${f.online ? 'pill-you' : 'pill-offline'}`}
-                          >
-                            {f.online ? 'Online' : 'Offline'}
-                          </span>
+                            className={`status-dot ${f.online ? 'online' : 'offline'}`}
+                            title={f.online ? 'Online' : 'Offline'}
+                            aria-label={f.online ? 'Online' : 'Offline'}
+                          />
                           {f.activeRoom && (
                             <span className="helper-note">
                               Room {f.activeRoom.roomCode} (
@@ -3364,7 +3652,7 @@ export default function App() {
       <StudioDialog
         open={showTips}
         onClose={() => setShowTips(false)}
-        title="💡 Tips & Tricks: Easy to Expert"
+        title="Tips & Tricks: Easy to Expert"
         testId="tips-dialog"
       >
         <div className="tips-stack">
