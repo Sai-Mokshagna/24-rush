@@ -893,15 +893,14 @@ export default function App() {
                       </div>
 
                       <div className="card-center">
-                        <span className="card-center-rank">{card.rank}</span>
-                        {card.isFaceCard && (
-                          <span
-                            className="card-value-badge"
-                            data-testid={`face-value-${card.id}`}
-                          >
-                            = {card.value}
-                          </span>
-                        )}
+                        <span
+                          className="card-center-rank"
+                          data-testid={
+                            card.isFaceCard ? `face-value-${card.id}` : undefined
+                          }
+                        >
+                          {card.value}
+                        </span>
                       </div>
 
                       <div className="card-bottom-row">
