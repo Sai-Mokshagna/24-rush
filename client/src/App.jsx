@@ -1989,10 +1989,10 @@ export default function App() {
             {typeof achievementToast === 'string' ? (
               achievementToast
             ) : (
-              <>
+              <span>
                 {achievementToast.icon} Achievement Unlocked:{' '}
                 <strong>{achievementToast.title}</strong> (+20 XP)
-              </>
+              </span>
             )}
           </div>
         )}
@@ -2289,7 +2289,7 @@ export default function App() {
                 </ul>
               </div>
 
-              <div className="reaction-strip" data-testid="lobby-reaction-bar">
+              <div className="form-stack" data-testid="lobby-reaction-bar">
                 <div
                   className="reaction-bar"
                   role="group"
@@ -2393,20 +2393,22 @@ export default function App() {
               )}
 
               <div className="banner banner-info">
-                <strong>{room.totalRounds} rounds</strong> ·{' '}
-                {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'} ·
-                Difficulty:{' '}
-                <strong style={{ textTransform: 'capitalize' }}>
-                  {room.difficulty || 'all'}
-                </strong>{' '}
-                · Target:{' '}
-                <strong>
-                  {room.targetMode === 'random'
-                    ? 'Random per round'
-                    : room.targetNumber ?? 24}
-                </strong>
-                . Ace = 1, Jack = 11, Queen = 12, King = 13. First valid
-                expression wins 1 point.
+                <span>
+                  <strong>{room.totalRounds} rounds</strong> ·{' '}
+                  {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'} ·
+                  Difficulty:{' '}
+                  <strong style={{ textTransform: 'capitalize' }}>
+                    {room.difficulty || 'all'}
+                  </strong>{' '}
+                  · Target:{' '}
+                  <strong>
+                    {room.targetMode === 'random'
+                      ? 'Random per round'
+                      : room.targetNumber ?? 24}
+                  </strong>
+                  . Ace = 1, Jack = 11, Queen = 12, King = 13. First valid
+                  expression wins 1 point.
+                </span>
               </div>
 
               <button
@@ -2463,21 +2465,6 @@ export default function App() {
                     >
                       {remainingSec}s
                     </span>
-                    <div className="arena-timer-track" aria-hidden="true">
-                      <div
-                        className={`arena-timer-fill ${remainingSec <= 10 ? 'urgent' : ''}`}
-                        style={{
-                          width: `${
-                            maxRoundSec > 0
-                              ? Math.max(
-                                  0,
-                                  Math.min(100, (remainingSec / maxRoundSec) * 100)
-                                )
-                              : 0
-                          }%`
-                        }}
-                      />
-                    </div>
                   </div>
                 ) : (
                   <span className="timer-pill" data-testid="round-timer">
@@ -2520,6 +2507,24 @@ export default function App() {
                   Leave
                 </button>
               </div>
+
+              {hasTimeLimit && (
+                <div className="arena-timer-track" aria-hidden="true">
+                  <div
+                    className={`arena-timer-fill ${remainingSec <= 10 ? 'urgent' : ''}`}
+                    style={{
+                      width: `${
+                        maxRoundSec > 0
+                          ? Math.max(
+                              0,
+                              Math.min(100, (remainingSec / maxRoundSec) * 100)
+                            )
+                          : 0
+                      }%`
+                    }}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="scoreboard" data-testid="scoreboard">
@@ -3314,6 +3319,7 @@ export default function App() {
                     data-testid={`daily-card-${card.id}`}
                     disabled={!dailyCanPlay || isUsed}
                     onClick={() => handleDailyTapCard(card)}
+                    aria-label={`${card.rank} of ${card.suit}, value ${card.value}${isUsed ? ', used' : ''}`}
                   >
                     <div className="card-corner">
                       <span className="card-rank">{card.rank}</span>
@@ -3336,16 +3342,18 @@ export default function App() {
 
             {dailyData.alreadySolved ? (
               <div className="banner banner-success" data-testid="daily-solved-banner">
-                Solved in{' '}
-                {dailyData.solveTimeMs
-                  ? `${(dailyData.solveTimeMs / 1000).toFixed(2)}s`
-                  : 'record time'}
-                !{' '}
-                {dailyData.solution && (
-                  <code>
-                    {dailyData.solution} = {dailyData.targetNumber ?? 24}
-                  </code>
-                )}
+                <span>
+                  Solved in{' '}
+                  {dailyData.solveTimeMs
+                    ? `${(dailyData.solveTimeMs / 1000).toFixed(2)}s`
+                    : 'record time'}
+                  !{' '}
+                  {dailyData.solution && (
+                    <code>
+                      {dailyData.solution} = {dailyData.targetNumber ?? 24}
+                    </code>
+                  )}
+                </span>
               </div>
             ) : (
               <div className="command-dock">
