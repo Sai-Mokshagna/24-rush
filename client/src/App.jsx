@@ -805,6 +805,7 @@ export default function App() {
 
   // Derived expression builder rules
   const isPlaying = room?.phase === 'playing';
+  const isRoundOver = room?.phase === 'round_over';
   const activeTarget =
     room?.currentRound?.targetNumber ?? room?.targetNumber ?? 24;
   const safeCursorIndex = Math.max(0, Math.min(cursorIndex, tokens.length));
