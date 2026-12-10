@@ -351,6 +351,18 @@ export class RoomManager {
       this.#transferHost(room);
     }
 
+    if (room.players.length < MIN_PLAYERS_TO_START && room.phase !== 'lobby') {
+      this.#clearTimers(room);
+      room.phase = 'lobby';
+      room.roundNumber = 0;
+      room.currentRound = null;
+      room.roundResult = null;
+      room.matchResult = null;
+      for (const p of room.players) {
+        p.score = 0;
+      }
+    }
+
     this.onRoomUpdated(room);
     return { ok: true, roomDestroyed: false, state: this.serializeRoom(room) };
   }

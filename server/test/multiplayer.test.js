@@ -267,4 +267,27 @@ describe('24 Rush multiplayer server', () => {
     });
     expect(winRes.ok).toBe(true);
   });
+
+  it('returns the remaining player to lobby if only 1 player is left after someone leaves', async () => {
+    const { connectClient } = await setupServer({ intermissionMs: 80 });
+    const host = await connectClient();
+    const guest = await connectClient();
+
+    const created = await emitAck(host, 'create_room', { nickname: 'Alice' });
+    await emitAck(guest, 'join_room', {
+      roomCode: created.roomCode,
+      nickname: 'Bob'
+    });
+    await emitAck(host, 'start_game');
+
+    const lobbyReturn = waitForState(
+      host,
+      (s) => s.phase === 'lobby' && s.players.length === 1
+    );
+    await emitAck(guest, 'leave_room');
+    const state = await lobbyReturn;
+    expect(state.phase).toBe('lobby');
+    expect(state.players[0].nickname).toBe('Alice');
+    expect(state.players[0].score).toBe(0);
+  });
 });
