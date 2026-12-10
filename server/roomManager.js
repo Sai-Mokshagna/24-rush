@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { dealSolvableHand, evaluateSubmission } from './game24.js';
+import { DIFFICULTIES, dealSolvableHand, evaluateSubmission } from './game24.js';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const DEFAULT_TOTAL_ROUNDS = 5;
@@ -55,7 +55,12 @@ export class RoomManager {
     return { ok: true, nickname: clean };
   }
 
-  createRoom({ nickname, socketId, roundDurationMs = undefined }) {
+  createRoom({
+    nickname,
+    socketId,
+    roundDurationMs = undefined,
+    difficulty = 'all'
+  }) {
     const check = this.validateNickname(nickname);
     if (!check.ok) {
       return check;
@@ -72,6 +77,10 @@ export class RoomManager {
     ) {
       resolvedDuration = Math.floor(roundDurationMs);
     }
+
+    const resolvedDifficulty = DIFFICULTIES.includes(difficulty)
+      ? difficulty
+      : 'all';
 
     const code = this.generateRoomCode();
     const playerId = crypto.randomUUID();
@@ -95,6 +104,7 @@ export class RoomManager {
       roundNumber: 0,
       totalRounds: this.totalRounds,
       roundDurationMs: resolvedDuration,
+      difficulty: resolvedDifficulty,
       players: [hostPlayer],
       currentRound: null,
       roundResult: null,
@@ -299,6 +309,7 @@ export class RoomManager {
       room.roundTimer = null;
     }
 
+    const solvedAt = Date.now();
     player.score += 1;
     room.phase = 'round_over';
     room.roundResult = {
@@ -307,7 +318,8 @@ export class RoomManager {
       winnerNickname: player.nickname,
       winningExpression: expression.trim(),
       revealedSolution: room.currentRound.sampleSolution,
-      nextRoundAt: Date.now() + this.intermissionMs
+      solveTimeMs: Math.max(0, solvedAt - room.currentRound.startedAt),
+      nextRoundAt: solvedAt + this.intermissionMs
     };
 
     this.onRoomUpdated(room);
@@ -403,6 +415,7 @@ export class RoomManager {
       roundNumber: room.roundNumber,
       totalRounds: room.totalRounds,
       roundDurationMs: room.roundDurationMs,
+      difficulty: room.difficulty,
       minPlayersToStart: MIN_PLAYERS_TO_START,
       maxPlayers: MAX_PLAYERS,
       serverTime: now,
@@ -456,7 +469,9 @@ export class RoomManager {
     }
 
     room.roundNumber += 1;
-    const { cards, sampleSolution } = this.dealHand();
+    const { cards, sampleSolution } = this.dealHand({
+      difficulty: room.difficulty
+    });
     const now = Date.now();
     const hasLimit = typeof room.roundDurationMs === 'number' && room.roundDurationMs > 0;
     const endsAt = hasLimit ? now + room.roundDurationMs : null;

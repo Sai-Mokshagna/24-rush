@@ -125,11 +125,27 @@ function combineExpr(left, right, op, value) {
   };
 }
 
+export const DIFFICULTIES = ['all', 'easy', 'medium', 'hard', 'expert'];
+
+const EXPERT_FRACTION_FALLBACKS = [
+  [1, 3, 4, 6],
+  [3, 3, 8, 8],
+  [1, 5, 5, 5],
+  [1, 4, 5, 6],
+  [2, 3, 5, 12],
+  [2, 7, 7, 10],
+  [4, 4, 7, 7],
+  [1, 6, 6, 8]
+];
+
 /**
  * Finds one valid 24 expression for the given array of integer card values,
  * or returns null if unsolvable.
  */
-export function solve24(values) {
+export function solve24(
+  values,
+  { allowDivision = true, integerOnly = false } = {}
+) {
   const initial = values.map((v) => ({
     value: frac(v, 1n),
     prec: 3,
@@ -154,11 +170,19 @@ export function solve24(values) {
           combineExpr(b, a, '-', subFrac(b.value, a.value))
         ];
 
-        if (b.value.n !== 0n) {
-          candidates.push(combineExpr(a, b, '/', divFrac(a.value, b.value)));
-        }
-        if (a.value.n !== 0n) {
-          candidates.push(combineExpr(b, a, '/', divFrac(b.value, a.value)));
+        if (allowDivision) {
+          if (b.value.n !== 0n) {
+            const q1 = divFrac(a.value, b.value);
+            if (!integerOnly || q1.d === 1n) {
+              candidates.push(combineExpr(a, b, '/', q1));
+            }
+          }
+          if (a.value.n !== 0n) {
+            const q2 = divFrac(b.value, a.value);
+            if (!integerOnly || q2.d === 1n) {
+              candidates.push(combineExpr(b, a, '/', q2));
+            }
+          }
         }
 
         for (const next of candidates) {
@@ -177,23 +201,84 @@ export function solve24(values) {
 }
 
 /**
- * Deals 4 distinct playing cards from a standard 52-card deck that have at least one valid solution.
+ * Classifies a 4-card hand into 'easy', 'medium', 'hard', or 'expert'
+ * (or returns null if unsolvable).
  */
-export function dealSolvableHand(rng = Math.random) {
+export function classifyHandDifficulty(values) {
+  const anySol = solve24(values);
+  if (!anySol) {
+    return null;
+  }
+  const intOnlySol = solve24(values, { integerOnly: true });
+  if (!intOnlySol) {
+    return 'expert';
+  }
+  const noDivSol = solve24(values, { allowDivision: false });
+  if (!noDivSol) {
+    return 'hard';
+  }
+  const hasFaceOrTen = values.some((v) => v >= 10);
+  return hasFaceOrTen ? 'medium' : 'easy';
+}
+
+/**
+ * Deals 4 distinct playing cards from a standard 52-card deck that have at least one valid solution
+ * matching the requested difficulty ('all', 'easy', 'medium', 'hard', 'expert').
+ */
+export function dealSolvableHand(optionsOrRng = {}) {
+  const rng =
+    typeof optionsOrRng === 'function'
+      ? optionsOrRng
+      : optionsOrRng?.rng ?? Math.random;
+  const difficulty =
+    typeof optionsOrRng === 'object' && DIFFICULTIES.includes(optionsOrRng?.difficulty)
+      ? optionsOrRng.difficulty
+      : 'all';
+
   const deck = createDeck();
-  for (let attempt = 0; attempt < 500; attempt += 1) {
+  const maxAttempts = difficulty === 'expert' ? 300 : 500;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const copy = [...deck];
     for (let i = copy.length - 1; i > copy.length - 5; i -= 1) {
       const j = Math.floor(rng() * (i + 1));
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     const cards = copy.slice(copy.length - 4);
-    const sampleSolution = solve24(cards.map((c) => c.value));
-    if (sampleSolution) {
+    const values = cards.map((c) => c.value);
+
+    if (difficulty === 'all') {
+      const sampleSolution = solve24(values);
+      if (sampleSolution) {
+        return { cards, sampleSolution };
+      }
+      continue;
+    }
+
+    const handDifficulty = classifyHandDifficulty(values);
+    if (handDifficulty === difficulty) {
+      const sampleSolution = solve24(values);
       return { cards, sampleSolution };
     }
   }
-  throw new Error('Failed to deal a solvable 24 hand');
+
+  if (difficulty === 'expert') {
+    const picked =
+      EXPERT_FRACTION_FALLBACKS[
+        Math.floor(rng() * EXPERT_FRACTION_FALLBACKS.length)
+      ];
+    const usedIds = new Set();
+    const cards = picked.map((val) => {
+      const candidates = deck.filter((c) => c.value === val && !usedIds.has(c.id));
+      const card = candidates[Math.floor(rng() * candidates.length)];
+      usedIds.add(card.id);
+      return card;
+    });
+    const sampleSolution = solve24(cards.map((c) => c.value));
+    return { cards, sampleSolution };
+  }
+
+  throw new Error(`Failed to deal a solvable ${difficulty} 24 hand`);
 }
 
 function tokenizeExpression(input) {

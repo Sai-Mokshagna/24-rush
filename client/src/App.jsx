@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import {
+  DEFAULT_ACHIEVEMENTS,
+  applyMatchComplete,
+  applyRoundWin,
+  getLevelInfo,
+  loadLocalStats,
+  mergeStats,
+  saveLocalStats
+} from './progression.js';
 
 const SESSION_KEY = '24rush.session.v1';
 const THEME_KEY = '24rush.theme.v1';
@@ -80,12 +89,27 @@ export default function App() {
   // Landing state
   const [createNickname, setCreateNickname] = useState('');
   const [roundDurationMs, setRoundDurationMs] = useState(60000);
+  const [difficulty, setDifficulty] = useState('all');
   const [joinNickname, setJoinNickname] = useState('');
   const [joinRoomCode, setJoinRoomCode] = useState(() => getRoomCodeFromUrl());
   const [inviteStatus, setInviteStatus] = useState(null);
   const [lobbyError, setLobbyError] = useState('');
   const [busyAction, setBusyAction] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Profile, Google Sign-In, Levels & Achievements
+  const [stats, setStats] = useState(() => loadLocalStats());
+  const [googleConfig, setGoogleConfig] = useState({
+    googleEnabled: false,
+    googleClientId: null,
+    achievements: DEFAULT_ACHIEVEMENTS
+  });
+  const [googleUser, setGoogleUser] = useState(null);
+  const [showAchievements, setShowAchievements] = useState(false);
+  const [achievementToast, setAchievementToast] = useState(null);
+  const googleBtnRef = useRef(null);
+  const processedOutcomeRef = useRef('');
+  const matchRoundWinsRef = useRef(0);
 
   // Gameplay expression builder state (private per player)
   const [tokens, setTokens] = useState([]);
@@ -118,6 +142,108 @@ export default function App() {
       cancelled = true;
     };
   }, [inviteCode]);
+
+  // Load Google Auth config and current signed-in profile
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetch('/api/config').then((r) => r.json()).catch(() => null),
+      fetch('/api/auth/me').then((r) => r.json()).catch(() => null)
+    ]).then(([cfg, auth]) => {
+      if (cancelled) return;
+      if (cfg?.ok) {
+        setGoogleConfig({
+          googleEnabled: Boolean(cfg.googleEnabled),
+          googleClientId: cfg.googleClientId || null,
+          achievements: cfg.achievements || DEFAULT_ACHIEVEMENTS
+        });
+      }
+      if (auth?.ok && auth.user) {
+        setGoogleUser(auth.user);
+        setStats((prev) => {
+          const merged = mergeStats(prev, auth.user.stats);
+          saveLocalStats(merged);
+          return merged;
+        });
+        setCreateNickname((prev) => prev || auth.user.name || '');
+        setJoinNickname((prev) => prev || auth.user.name || '');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const syncProfileIfSignedIn = useCallback(
+    (nextStats) => {
+      if (!googleUser) return;
+      fetch('/api/profile/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stats: nextStats })
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.ok && data.user) {
+            setGoogleUser(data.user);
+          }
+        })
+        .catch(() => {});
+    },
+    [googleUser]
+  );
+
+  // Render Google Sign-In button when GIS script & client ID are available
+  useEffect(() => {
+    if (!googleConfig.googleEnabled || !googleConfig.googleClientId || googleUser) {
+      return undefined;
+    }
+    let timerId = null;
+    const initGoogleButton = () => {
+      const gsi = window.google?.accounts?.id;
+      if (!gsi || !googleBtnRef.current) {
+        timerId = window.setTimeout(initGoogleButton, 300);
+        return;
+      }
+      gsi.initialize({
+        client_id: googleConfig.googleClientId,
+        callback: async (response) => {
+          try {
+            const res = await fetch('/api/auth/google', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                credential: response.credential,
+                guestStats: loadLocalStats()
+              })
+            });
+            const data = await res.json();
+            if (data?.ok && data.user) {
+              setGoogleUser(data.user);
+              const merged = mergeStats(loadLocalStats(), data.user.stats);
+              saveLocalStats(merged);
+              setStats(merged);
+              setCreateNickname((prev) => prev || data.user.name || '');
+              setJoinNickname((prev) => prev || data.user.name || '');
+            }
+          } catch {
+            // Ignore transient sign-in failure
+          }
+        }
+      });
+      googleBtnRef.current.innerHTML = '';
+      gsi.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'medium',
+        text: 'signin_with',
+        shape: 'pill'
+      });
+    };
+    initGoogleButton();
+    return () => {
+      if (timerId) window.clearTimeout(timerId);
+    };
+  }, [googleConfig.googleEnabled, googleConfig.googleClientId, googleUser]);
 
   // Socket lifecycle + automatic seat restoration on refresh
   useEffect(() => {
@@ -214,6 +340,85 @@ export default function App() {
     }
   }, [room]);
 
+    // Track XP & achievements on round win and match completion
+  useEffect(() => {
+    if (!room || !playerId) return;
+    if (room.phase === 'playing' && room.roundNumber === 1) {
+      matchRoundWinsRef.current = 0;
+    }
+
+    if (
+      room.phase === 'round_over' &&
+      room.roundResult?.outcome === 'won' &&
+      room.roundResult.winnerId === playerId
+    ) {
+      const key = `round:${room.roomCode}:${room.roundNumber}:${room.roundResult.winnerId}`;
+      if (processedOutcomeRef.current !== key) {
+        processedOutcomeRef.current = key;
+        matchRoundWinsRef.current += 1;
+        setStats((prev) => {
+          const { nextStats, newlyUnlocked, xpGained } = applyRoundWin(prev, {
+            solveTimeMs: room.roundResult.solveTimeMs,
+            expression: room.roundResult.winningExpression,
+            difficulty: room.difficulty,
+            matchRoundWins: matchRoundWinsRef.current
+          });
+          saveLocalStats(nextStats);
+          syncProfileIfSignedIn(nextStats);
+          if (newlyUnlocked.length > 0) {
+            const badge = googleConfig.achievements.find(
+              (a) => a.id === newlyUnlocked[0]
+            );
+            setAchievementToast(
+              `+${xpGained} XP • Unlocked ${badge?.icon ?? '🏅'} ${badge?.title ?? newlyUnlocked[0]}!`
+            );
+          } else {
+            setAchievementToast(`+${xpGained} XP earned!`);
+          }
+          return nextStats;
+        });
+      }
+    }
+
+    if (room.phase === 'match_over' && room.matchResult) {
+      const key = `match:${room.roomCode}:${room.roundNumber}:${room.matchResult.topScore}`;
+      if (processedOutcomeRef.current !== key) {
+        processedOutcomeRef.current = key;
+        const didWin = room.matchResult.winners?.some((w) => w.id === playerId);
+        setStats((prev) => {
+          const { nextStats, newlyUnlocked, xpGained } = applyMatchComplete(
+            prev,
+            { didWin }
+          );
+          saveLocalStats(nextStats);
+          syncProfileIfSignedIn(nextStats);
+          if (newlyUnlocked.length > 0) {
+            const badge = googleConfig.achievements.find(
+              (a) => a.id === newlyUnlocked[0]
+            );
+            setAchievementToast(
+              `+${xpGained} XP • Unlocked ${badge?.icon ?? '🏆'} ${badge?.title ?? newlyUnlocked[0]}!`
+            );
+          }
+          return nextStats;
+        });
+      }
+    }
+  }, [room, playerId, googleConfig.achievements, syncProfileIfSignedIn]);
+
+  useEffect(() => {
+    if (!achievementToast) return undefined;
+    const id = window.setTimeout(() => setAchievementToast(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [achievementToast]);
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setGoogleUser(null);
+  };
+
+  const levelInfo = useMemo(() => getLevelInfo(stats.xp), [stats.xp]);
+
   const me = useMemo(
     () => room?.players?.find((p) => p.id === playerId) ?? null,
     [room, playerId]
@@ -286,7 +491,7 @@ export default function App() {
     setLobbyError('');
     socketRef.current.emit(
       'create_room',
-      { nickname: createNickname.trim(), roundDurationMs },
+      { nickname: createNickname.trim(), roundDurationMs, difficulty },
       (res) => {
         setBusyAction(false);
         if (!res?.ok) {
@@ -570,6 +775,113 @@ export default function App() {
           </div>
         </header>
 
+        <section className="panel profile-bar" aria-label="Player level and sign-in">
+          <div className="profile-left">
+            <div className="level-pill" data-testid="player-level-badge">
+              Lv. {levelInfo.level} • {levelInfo.title}
+            </div>
+            <div className="xp-wrap">
+              <div className="xp-bar" aria-label="Experience progress">
+                <div
+                  className="xp-fill"
+                  style={{
+                    width: `${Math.min(100, (levelInfo.currentLevelXp / levelInfo.nextLevelXp) * 100)}%`
+                  }}
+                />
+              </div>
+              <span className="helper-note" data-testid="player-xp-text">
+                {levelInfo.xp} XP ({levelInfo.currentLevelXp}/{levelInfo.nextLevelXp})
+              </span>
+            </div>
+          </div>
+
+          <div className="profile-right">
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              data-testid="toggle-achievements-btn"
+              onClick={() => setShowAchievements((v) => !v)}
+            >
+              🏅 {stats.unlockedAchievements.length}/{googleConfig.achievements.length} Achievements
+            </button>
+
+            {googleUser ? (
+              <div className="google-user-chip" data-testid="google-user-chip">
+                {googleUser.picture && (
+                  <img
+                    src={googleUser.picture}
+                    alt={googleUser.name}
+                    className="google-avatar"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                <span className="google-name">{googleUser.name}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  data-testid="google-logout-btn"
+                  onClick={handleLogout}
+                >
+                  Sign Out
+                </button>
+              </div>
+            ) : googleConfig.googleEnabled ? (
+              <div ref={googleBtnRef} data-testid="google-signin-btn" />
+            ) : (
+              <span
+                className="helper-note google-setup-pill"
+                data-testid="google-setup-note"
+                title="Set GOOGLE_CLIENT_ID on the server to enable Google Sign-In"
+              >
+                Guest Mode (Set GOOGLE_CLIENT_ID for Google Sign-In)
+              </span>
+            )}
+          </div>
+        </section>
+
+        {showAchievements && (
+          <section
+            className="panel form-stack"
+            aria-label="Achievements and career stats"
+            data-testid="achievements-panel"
+          >
+            <div className="lobby-header">
+              <h3>Achievements &amp; Career Stats</h3>
+              <span className="helper-note">
+                Solved: {stats.roundsSolved} • Matches: {stats.matchesPlayed} • Wins:{' '}
+                {stats.matchesWon}
+                {stats.bestSolveMs
+                  ? ` • Fastest: ${(stats.bestSolveMs / 1000).toFixed(1)}s`
+                  : ''}
+              </span>
+            </div>
+            <div className="achievements-grid">
+              {googleConfig.achievements.map((ach) => {
+                const unlocked = stats.unlockedAchievements.includes(ach.id);
+                return (
+                  <div
+                    key={ach.id}
+                    className={`achievement-card ${unlocked ? 'unlocked' : 'locked'}`}
+                    data-testid={`achievement-${ach.id}`}
+                  >
+                    <span className="achievement-icon">{ach.icon}</span>
+                    <div>
+                      <div className="achievement-title">{ach.title}</div>
+                      <div className="helper-note">{ach.description}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {achievementToast && (
+          <div className="alert alert-success" role="status" data-testid="achievement-toast">
+            {achievementToast}
+          </div>
+        )}
+
         {!connected && (
           <div className="alert alert-info" role="status">
             Connecting to multiplayer server…
@@ -688,6 +1000,33 @@ export default function App() {
                       ))}
                     </div>
                   </div>
+                  <div className="field-label">
+                    <span>Difficulty</span>
+                    <div
+                      className="time-options"
+                      role="group"
+                      aria-label="Hand difficulty"
+                      data-testid="difficulty-options"
+                    >
+                      {[
+                        { label: 'All', value: 'all' },
+                        { label: 'Easy', value: 'easy' },
+                        { label: 'Medium', value: 'medium' },
+                        { label: 'Hard', value: 'hard' },
+                        { label: 'Expert', value: 'expert' }
+                      ].map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          className={`time-chip ${difficulty === opt.value ? 'active' : ''}`}
+                          data-testid={`difficulty-${opt.value}`}
+                          onClick={() => setDifficulty(opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <button
                     type="submit"
                     className="btn btn-primary"
@@ -767,9 +1106,12 @@ export default function App() {
 
             <div className="alert alert-info">
               {room.totalRounds} rounds ×{' '}
-              {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'}. Ace = 1, Jack
-              = 11, Queen = 12, King = 13. First correct expression wins 1 point
-              and ends the round.
+              {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'} • Difficulty:{' '}
+              <strong style={{ textTransform: 'capitalize' }}>
+                {room.difficulty || 'all'}
+              </strong>
+              . Ace = 1, Jack = 11, Queen = 12, King = 13. First correct
+              expression wins 1 point and ends the round.
             </div>
 
             <button
@@ -805,6 +1147,9 @@ export default function App() {
               <div className="topbar-left">
                 <span className="round-badge" data-testid="round-indicator">
                   Round {room.roundNumber} of {room.totalRounds}
+                </span>
+                <span className="pill pill-you" style={{ textTransform: 'capitalize' }}>
+                  {room.difficulty || 'all'}
                 </span>
                 <span className="helper-note">Room {room.roomCode}</span>
                 <button

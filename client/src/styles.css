@@ -940,6 +940,159 @@ input {
   color: #ffffff;
 }
 
+/* Profile Bar, Levels, Achievements & Google Sign-In */
+.profile-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.profile-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.profile-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.level-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(252, 211, 77, 0.22);
+  border: 1px solid rgba(252, 211, 77, 0.45);
+  color: var(--gold);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.xp-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.xp-bar {
+  width: 84px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #34d399, #fbbf24);
+  transition: width 0.25s ease;
+}
+
+.google-user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.google-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
+.google-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.google-setup-pill {
+  font-size: 0.78rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+}
+
+.achievements-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.achievement-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.achievement-card.locked {
+  opacity: 0.5;
+}
+
+.achievement-card.unlocked {
+  border-color: rgba(134, 239, 172, 0.55);
+  background: rgba(20, 83, 45, 0.45);
+}
+
+.achievement-icon {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.achievement-title {
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.app-shell[data-theme='paper'] .level-pill {
+  background: #fef3c7;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.app-shell[data-theme='paper'] .xp-bar {
+  background: #e7e5dd;
+}
+
+.app-shell[data-theme='paper'] .xp-fill {
+  background: linear-gradient(90deg, #10b981, #057a55);
+}
+
+.app-shell[data-theme='paper'] .google-user-chip {
+  background: #f5f4f0;
+  border-color: #d4d0c5;
+}
+
+.app-shell[data-theme='paper'] .google-setup-pill {
+  background: #faf9f6;
+  border-color: #d4d0c5;
+}
+
+.app-shell[data-theme='paper'] .achievement-card {
+  background: #faf9f6;
+  border-color: #e6e2d8;
+}
+
+.app-shell[data-theme='paper'] .achievement-card.unlocked {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
 @media (max-width: 480px) {
   .app-shell {
     padding: 8px;

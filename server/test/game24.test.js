@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyHandDifficulty,
   dealSolvableHand,
   evaluateSubmission,
   solve24
@@ -127,6 +128,19 @@ describe('game24 exact arithmetic and validation', () => {
         ok: true,
         formattedValue: '24'
       });
+    }
+  });
+
+  it('classifies and deals easy, medium, hard, and expert hands accurately', () => {
+    expect(classifyHandDifficulty([1, 3, 4, 6])).toBe('expert');
+    expect(classifyHandDifficulty([3, 3, 8, 8])).toBe('expert');
+    expect(classifyHandDifficulty([2, 6, 6, 10])).toBe('medium');
+    expect(classifyHandDifficulty([2, 3, 4, 1])).toBe('easy');
+
+    for (const difficulty of ['easy', 'medium', 'hard', 'expert']) {
+      const { cards, sampleSolution } = dealSolvableHand({ difficulty });
+      expect(classifyHandDifficulty(cards.map((c) => c.value))).toBe(difficulty);
+      expect(evaluateSubmission(sampleSolution, cards).ok).toBe(true);
     }
   });
 });
