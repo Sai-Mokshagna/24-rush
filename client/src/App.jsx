@@ -1,0 +1,1061 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
+
+const SESSION_KEY = '24rush.session.v1';
+
+function getRoomCodeFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const queryCode = params.get('room');
+  if (queryCode) {
+    return queryCode.trim().toUpperCase();
+  }
+  const match = window.location.pathname.match(/^\/room\/([A-Za-z0-9]+)/);
+  return match ? match[1].toUpperCase() : '';
+}
+
+function loadSavedSession() {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(session) {
+  try {
+    if (session) {
+      window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    } else {
+      window.sessionStorage.removeItem(SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+function formatTokens(tokens) {
+  let out = '';
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    const prev = tokens[i - 1];
+    if (tok.type === 'op') {
+      out += ` ${tok.value} `;
+    } else if (tok.type === 'paren' && tok.value === '(') {
+      if (prev && prev.type === 'op') {
+        out += '(';
+      } else {
+        out += '(';
+      }
+    } else if (tok.type === 'paren' && tok.value === ')') {
+      out += ')';
+    } else if (tok.type === 'card') {
+      out += String(tok.numericValue);
+    }
+  }
+  return out;
+}
+
+export default function App() {
+  const [inviteCode, setInviteCode] = useState(() => getRoomCodeFromUrl());
+  const socketRef = useRef(null);
+
+  const [connected, setConnected] = useState(false);
+  const [room, setRoom] = useState(null);
+  const [playerId, setPlayerId] = useState(null);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Landing state
+  const [createNickname, setCreateNickname] = useState('');
+  const [joinNickname, setJoinNickname] = useState('');
+  const [joinRoomCode, setJoinRoomCode] = useState(() => getRoomCodeFromUrl());
+  const [inviteStatus, setInviteStatus] = useState(null);
+  const [lobbyError, setLobbyError] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Gameplay expression builder state (private per player)
+  const [tokens, setTokens] = useState([]);
+  const [privateFeedback, setPrivateFeedback] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const lastRoundKeyRef = useRef('');
+
+  // Check invited room code on mount if not restoring a different session
+  useEffect(() => {
+    if (!inviteCode) {
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/rooms/${encodeURIComponent(inviteCode)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.ok) {
+          setInviteStatus({ ok: true, room: data.room });
+        } else {
+          setInviteStatus({
+            ok: false,
+            error: `Room ${inviteCode} was not found or has ended.`
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteCode]);
+
+  // Socket lifecycle + automatic seat restoration on refresh
+  useEffect(() => {
+    const socket = io({
+      transports: ['websocket', 'polling']
+    });
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setConnected(true);
+      const saved = loadSavedSession();
+      const urlRoom = getRoomCodeFromUrl();
+      const shouldRejoin =
+        saved &&
+        saved.roomCode &&
+        saved.playerToken &&
+        (!urlRoom || urlRoom === saved.roomCode);
+
+      if (shouldRejoin) {
+        socket.emit(
+          'rejoin_room',
+          { roomCode: saved.roomCode, playerToken: saved.playerToken },
+          (res) => {
+            if (res?.ok) {
+              const now = Date.now();
+              setNowMs(now);
+              setPlayerId(res.playerId);
+              setRoom(res.state);
+              setClockOffsetMs(res.state.serverTime - now);
+              setLobbyError('');
+            } else {
+              saveSession(null);
+            }
+          }
+        );
+      }
+    });
+
+    socket.on('disconnect', () => {
+      setConnected(false);
+    });
+
+    socket.on('room_state', (nextState) => {
+      const now = Date.now();
+      setNowMs(now);
+      setRoom(nextState);
+      if (typeof nextState?.serverTime === 'number') {
+        setClockOffsetMs(nextState.serverTime - now);
+      }
+    });
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, []);
+
+  // Sync URL with current room so refreshing keeps the room context cleanly
+  useEffect(() => {
+    if (room?.roomCode) {
+      const targetUrl = `${window.location.pathname}?room=${room.roomCode}`;
+      if (window.location.search !== `?room=${room.roomCode}`) {
+        window.history.replaceState(null, '', targetUrl);
+      }
+    }
+  }, [room?.roomCode]);
+
+  // Smooth countdown ticker synchronized to serverTime
+  useEffect(() => {
+    if (!room || (room.phase !== 'playing' && room.phase !== 'round_over')) {
+      return undefined;
+    }
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [room?.phase, room?.roundNumber]);
+
+  // Clear local builder and private feedback whenever a new round starts or match ends
+  useEffect(() => {
+    const key = room ? `${room.phase}:${room.roundNumber}` : 'none';
+    if (key !== lastRoundKeyRef.current) {
+      if (
+        room?.phase === 'playing' ||
+        room?.phase === 'lobby' ||
+        room?.phase === 'match_over'
+      ) {
+        setTokens([]);
+        setPrivateFeedback(null);
+        setSubmitting(false);
+      }
+      lastRoundKeyRef.current = key;
+    }
+  }, [room]);
+
+  const me = useMemo(
+    () => room?.players?.find((p) => p.id === playerId) ?? null,
+    [room, playerId]
+  );
+  const isHost = Boolean(me && room && room.hostId === me.id);
+  const hostPlayer = useMemo(
+    () => room?.players?.find((p) => p.id === room.hostId) ?? null,
+    [room]
+  );
+
+  // Derived expression builder rules
+  const isPlaying = room?.phase === 'playing';
+  const lastToken = tokens[tokens.length - 1] ?? null;
+  const expectsOperand =
+    !lastToken ||
+    lastToken.type === 'op' ||
+    (lastToken.type === 'paren' && lastToken.value === '(');
+  const openParenCount = tokens.reduce((acc, tok) => {
+    if (tok.type === 'paren') {
+      return acc + (tok.value === '(' ? 1 : -1);
+    }
+    return acc;
+  }, 0);
+  const usedCardIds = useMemo(() => {
+    const set = new Set();
+    for (const tok of tokens) {
+      if (tok.type === 'card') {
+        set.add(tok.cardId);
+      }
+    }
+    return set;
+  }, [tokens]);
+  const usedCount = usedCardIds.size;
+
+  const canTapOpenParen = isPlaying && expectsOperand;
+  const canTapCloseParen = isPlaying && !expectsOperand && openParenCount > 0;
+  const canTapOperator = isPlaying && !expectsOperand;
+  const canUndo = isPlaying && tokens.length > 0;
+  const canClear = isPlaying && tokens.length > 0;
+  const canSubmit =
+    isPlaying &&
+    !submitting &&
+    usedCount === 4 &&
+    !expectsOperand &&
+    openParenCount === 0;
+
+  const builderHint = useMemo(() => {
+    if (!isPlaying) return '';
+    if (tokens.length === 0) {
+      return 'Tap a card or "(" to start building 24.';
+    }
+    if (usedCount === 4 && !expectsOperand && openParenCount === 0) {
+      return 'All 4 cards used — tap Submit to check your answer.';
+    }
+    if (expectsOperand) {
+      return lastToken?.type === 'op'
+        ? `Tap an unused card or "(" after "${lastToken.value}".`
+        : 'Tap an unused card or "(" inside "(".';
+    }
+    if (usedCount === 4 && openParenCount > 0) {
+      return `Close ${openParenCount} remaining ")" before submitting.`;
+    }
+    return `Use all 4 cards (${usedCount}/4 used). Tap an operator (+ - * /) or ")".`;
+  }, [isPlaying, tokens.length, usedCount, expectsOperand, openParenCount, lastToken]);
+
+  const handleCreateRoom = (e) => {
+    e.preventDefault();
+    if (!socketRef.current || !createNickname.trim() || busyAction) return;
+    setBusyAction(true);
+    setLobbyError('');
+    socketRef.current.emit(
+      'create_room',
+      { nickname: createNickname.trim() },
+      (res) => {
+        setBusyAction(false);
+        if (!res?.ok) {
+          setLobbyError(res?.error || 'Failed to create room');
+          return;
+        }
+        saveSession({
+          roomCode: res.roomCode,
+          playerToken: res.playerToken,
+          nickname: createNickname.trim()
+        });
+        const now = Date.now();
+        setNowMs(now);
+        setPlayerId(res.playerId);
+        setRoom(res.state);
+        setClockOffsetMs(res.state.serverTime - now);
+      }
+    );
+  };
+
+  const handleJoinRoom = (e) => {
+    e.preventDefault();
+    if (
+      !socketRef.current ||
+      !joinNickname.trim() ||
+      !joinRoomCode.trim() ||
+      busyAction
+    ) {
+      return;
+    }
+    setBusyAction(true);
+    setLobbyError('');
+    socketRef.current.emit(
+      'join_room',
+      { roomCode: joinRoomCode.trim(), nickname: joinNickname.trim() },
+      (res) => {
+        setBusyAction(false);
+        if (!res?.ok) {
+          setLobbyError(res?.error || 'Failed to join room');
+          return;
+        }
+        saveSession({
+          roomCode: res.roomCode,
+          playerToken: res.playerToken,
+          nickname: joinNickname.trim()
+        });
+        const now = Date.now();
+        setNowMs(now);
+        setPlayerId(res.playerId);
+        setRoom(res.state);
+        setClockOffsetMs(res.state.serverTime - now);
+      }
+    );
+  };
+
+  const handleCopyInvite = async () => {
+    if (!room?.roomCode) return;
+    const url = `${window.location.origin}/?room=${room.roomCode}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Fallback copy
+      const input = document.createElement('input');
+      input.value = url;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
+
+  const handleStartGame = () => {
+    if (!socketRef.current || !isHost) return;
+    setLobbyError('');
+    socketRef.current.emit('start_game', {}, (res) => {
+      if (!res?.ok) {
+        setLobbyError(res?.error || 'Could not start game');
+      }
+    });
+  };
+
+  const handlePlayAgain = () => {
+    if (!socketRef.current || !isHost) return;
+    setLobbyError('');
+    socketRef.current.emit('play_again', {}, (res) => {
+      if (!res?.ok) {
+        setLobbyError(res?.error || 'Could not start rematch');
+      }
+    });
+  };
+
+  const handleLeaveRoom = () => {
+    if (!socketRef.current) return;
+    socketRef.current.emit('leave_room', {}, () => {
+      saveSession(null);
+      setRoom(null);
+      setPlayerId(null);
+      setTokens([]);
+      setPrivateFeedback(null);
+      setLobbyError('');
+      setInviteCode('');
+      setJoinRoomCode('');
+      setInviteStatus(null);
+      window.history.replaceState(null, '', '/');
+    });
+  };
+
+  const handleTapCard = useCallback(
+    (card) => {
+      if (!isPlaying || usedCardIds.has(card.id) || !expectsOperand) return;
+      setPrivateFeedback(null);
+      setTokens((prev) => [
+        ...prev,
+        {
+          type: 'card',
+          cardId: card.id,
+          label: `${card.rank}${card.symbol}`,
+          numericValue: card.value
+        }
+      ]);
+    },
+    [isPlaying, usedCardIds, expectsOperand]
+  );
+
+  const handleTapOp = useCallback(
+    (op) => {
+      if (!canTapOperator) return;
+      setPrivateFeedback(null);
+      setTokens((prev) => [...prev, { type: 'op', value: op }]);
+    },
+    [canTapOperator]
+  );
+
+  const handleTapParen = useCallback(
+    (paren) => {
+      if (paren === '(' && !canTapOpenParen) return;
+      if (paren === ')' && !canTapCloseParen) return;
+      setPrivateFeedback(null);
+      setTokens((prev) => [...prev, { type: 'paren', value: paren }]);
+    },
+    [canTapOpenParen, canTapCloseParen]
+  );
+
+  const handleUndo = useCallback(() => {
+    if (!canUndo) return;
+    setPrivateFeedback(null);
+    setTokens((prev) => prev.slice(0, -1));
+  }, [canUndo]);
+
+  const handleClear = useCallback(() => {
+    if (!canClear) return;
+    setPrivateFeedback(null);
+    setTokens([]);
+  }, [canClear]);
+
+  const handleSubmit = useCallback(() => {
+    if (!canSubmit || !socketRef.current) return;
+    const expression = formatTokens(tokens);
+    const cardIds = tokens
+      .filter((t) => t.type === 'card')
+      .map((t) => t.cardId);
+
+    setSubmitting(true);
+    setPrivateFeedback(null);
+    socketRef.current.emit(
+      'submit_answer',
+      { expression, usedCardIds: cardIds },
+      (res) => {
+        setSubmitting(false);
+        if (!res?.ok) {
+          setPrivateFeedback(res?.error || 'Incorrect expression');
+        }
+      }
+    );
+  }, [canSubmit, tokens]);
+
+  // Optional keyboard shortcuts when playing
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    const onKeyDown = (e) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      if (e.key === '+' || e.key === '-' || e.key === '*' || e.key === '/') {
+        e.preventDefault();
+        handleTapOp(e.key);
+      } else if (e.key === '(' || e.key === ')') {
+        e.preventDefault();
+        handleTapParen(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleUndo();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        handleClear();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        handleSubmit();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPlaying, handleTapOp, handleTapParen, handleUndo, handleClear, handleSubmit]);
+
+  const serverNow = nowMs + clockOffsetMs;
+  const maxRoundSec = Math.ceil((room?.roundDurationMs ?? 60000) / 1000);
+  const remainingSec = room?.currentRound
+    ? Math.min(
+        maxRoundSec,
+        Math.max(0, Math.ceil((room.currentRound.endsAt - serverNow) / 1000))
+      )
+    : 0;
+  const nextRoundSec = room?.roundResult?.nextRoundAt
+    ? Math.max(0, Math.ceil((room.roundResult.nextRoundAt - serverNow) / 1000))
+    : 0;
+
+  const formattedExpr = formatTokens(tokens);
+  const inviteLink = room?.roomCode
+    ? `${window.location.origin}/?room=${room.roomCode}`
+    : '';
+
+  return (
+    <div className="app-shell">
+      <div className="container">
+        <header className="brand-header">
+          <h1 className="brand-title">24 Rush</h1>
+          <p className="brand-subtitle">
+            Use all 4 cards once with + − × ÷ ( ) to make 24
+          </p>
+        </header>
+
+        {!connected && (
+          <div className="alert alert-info" role="status">
+            Connecting to multiplayer server…
+          </div>
+        )}
+
+        {lobbyError && (
+          <div className="alert alert-error" role="alert">
+            {lobbyError}
+          </div>
+        )}
+
+        {!room && (
+          <>
+            {inviteCode && (
+              <div
+                className={`alert ${inviteStatus?.ok === false ? 'alert-error' : 'alert-info'}`}
+                data-testid="invite-banner"
+              >
+                {inviteStatus?.ok === false
+                  ? inviteStatus.error
+                  : `You were invited to room ${inviteCode}. Enter your nickname below to join!`}
+              </div>
+            )}
+
+            <div className="panel-grid">
+              <section className="panel" aria-label="Join a room">
+                <h2>Join Room</h2>
+                <form className="form-stack" onSubmit={handleJoinRoom}>
+                  <label className="field-label">
+                    Room Code
+                    <input
+                      className="text-input code-input"
+                      data-testid="join-room-code"
+                      type="text"
+                      maxLength={8}
+                      placeholder="ABCDE"
+                      value={joinRoomCode}
+                      onChange={(e) =>
+                        setJoinRoomCode(e.target.value.toUpperCase())
+                      }
+                    />
+                  </label>
+                  <label className="field-label">
+                    Nickname
+                    <input
+                      className="text-input"
+                      data-testid="join-nickname"
+                      type="text"
+                      maxLength={20}
+                      placeholder="Your nickname"
+                      value={joinNickname}
+                      onChange={(e) => setJoinNickname(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    data-testid="join-room-btn"
+                    disabled={
+                      !connected ||
+                      busyAction ||
+                      !joinRoomCode.trim() ||
+                      !joinNickname.trim()
+                    }
+                  >
+                    Join Room
+                  </button>
+                  {(!joinRoomCode.trim() || !joinNickname.trim()) && (
+                    <p className="helper-note">
+                      Enter both a room code and a nickname to join.
+                    </p>
+                  )}
+                </form>
+              </section>
+
+              <section className="panel" aria-label="Create a room">
+                <h2>Host a New Room</h2>
+                <form className="form-stack" onSubmit={handleCreateRoom}>
+                  <label className="field-label">
+                    Nickname
+                    <input
+                      className="text-input"
+                      data-testid="create-nickname"
+                      type="text"
+                      maxLength={20}
+                      placeholder="Host nickname"
+                      value={createNickname}
+                      onChange={(e) => setCreateNickname(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    data-testid="create-room-btn"
+                    disabled={!connected || busyAction || !createNickname.trim()}
+                  >
+                    Create Room
+                  </button>
+                  {!createNickname.trim() && (
+                    <p className="helper-note">
+                      Enter a nickname to create a new room.
+                    </p>
+                  )}
+                </form>
+              </section>
+            </div>
+          </>
+        )}
+
+        {room && room.phase === 'lobby' && (
+          <section className="panel form-stack" data-testid="lobby-view">
+            <div className="lobby-header">
+              <div>
+                <div className="helper-note">Room Code</div>
+                <div className="room-code-badge" data-testid="room-code-display">
+                  {room.roomCode}
+                </div>
+              </div>
+              <div className="lobby-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  data-testid="copy-invite-btn"
+                  onClick={handleCopyInvite}
+                >
+                  {copiedLink ? 'Copied!' : 'Copy Invite Link'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-small"
+                  data-testid="leave-room-btn"
+                  onClick={handleLeaveRoom}
+                >
+                  Leave Room
+                </button>
+              </div>
+            </div>
+
+            <div className="helper-note" data-testid="invite-link-text">
+              Share link: <code>{inviteLink}</code>
+            </div>
+
+            <div>
+              <h3>
+                Players ({room.players.length}/{room.maxPlayers})
+              </h3>
+              <ul className="player-list" data-testid="lobby-player-list">
+                {room.players.map((p) => (
+                  <li key={p.id} className="player-row">
+                    <span className="player-name">
+                      <span>{p.nickname}</span>
+                      {p.id === me?.id && (
+                        <span className="pill pill-you">You</span>
+                      )}
+                      {p.isHost && (
+                        <span className="pill pill-host">Host</span>
+                      )}
+                      {!p.connected && (
+                        <span className="pill pill-offline">Reconnecting</span>
+                      )}
+                    </span>
+                    <span className="helper-note">Ready</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="alert alert-info">
+              5 rounds × 60 seconds. Ace = 1, Jack = 11, Queen = 12, King = 13.
+              First correct expression wins 1 point and ends the round.
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="start-game-btn"
+              onClick={handleStartGame}
+              disabled={
+                !isHost || room.players.length < room.minPlayersToStart
+              }
+            >
+              Start Game
+            </button>
+
+            {!isHost && (
+              <p className="helper-note" data-testid="start-disabled-reason">
+                Waiting for host ({hostPlayer?.nickname ?? 'Host'}) to start the
+                game.
+              </p>
+            )}
+            {isHost && room.players.length < room.minPlayersToStart && (
+              <p className="helper-note" data-testid="start-disabled-reason">
+                Need at least {room.minPlayersToStart} players to start (invite a
+                friend with the link above).
+              </p>
+            )}
+          </section>
+        )}
+
+        {room && (room.phase === 'playing' || room.phase === 'round_over') && (
+          <>
+            <div className="panel topbar">
+              <div className="topbar-left">
+                <span className="round-badge" data-testid="round-indicator">
+                  Round {room.roundNumber} of {room.totalRounds}
+                </span>
+                <span className="helper-note">Room {room.roomCode}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  data-testid="copy-invite-btn"
+                  onClick={handleCopyInvite}
+                >
+                  {copiedLink ? 'Copied!' : 'Copy Invite Link'}
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div
+                  className={`timer-pill ${
+                    remainingSec <= 5
+                      ? 'danger'
+                      : remainingSec <= 15
+                        ? 'warning'
+                        : ''
+                  }`}
+                  data-testid="round-timer"
+                >
+                  {room.phase === 'round_over' ? '0s' : `${remainingSec}s`}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-small"
+                  data-testid="leave-room-btn"
+                  onClick={handleLeaveRoom}
+                >
+                  Leave
+                </button>
+              </div>
+            </div>
+
+            <div className="scoreboard-strip" data-testid="scoreboard">
+              {room.players.map((p) => (
+                <div
+                  key={p.id}
+                  className={`score-chip ${p.id === me?.id ? 'is-self' : ''}`}
+                  data-testid={`score-player-${p.nickname}`}
+                >
+                  <span className="score-chip-name">
+                    <span>{p.nickname}</span>
+                    {p.isHost && <span className="pill pill-host">Host</span>}
+                    {!p.connected && (
+                      <span className="pill pill-offline">Off</span>
+                    )}
+                  </span>
+                  <span className="score-chip-pts">{p.score} pts</span>
+                </div>
+              ))}
+            </div>
+
+            <section className="felt-table" aria-label="24 Rush card table">
+              {room.phase === 'round_over' && room.roundResult && (
+                <div
+                  className={`round-banner ${
+                    room.roundResult.outcome === 'won'
+                      ? 'alert-success'
+                      : 'alert-info'
+                  }`}
+                  data-testid="round-result-banner"
+                >
+                  {room.roundResult.outcome === 'won' ? (
+                    <>
+                      <strong>
+                        {room.roundResult.winnerNickname} won Round{' '}
+                        {room.roundNumber}! (+1 pt)
+                      </strong>
+                      <span>
+                        Solution:{' '}
+                        <code>{room.roundResult.winningExpression} = 24</code>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Time&apos;s up! No one solved Round {room.roundNumber}.</strong>
+                      <span>
+                        Valid solution:{' '}
+                        <code>{room.roundResult.revealedSolution} = 24</code>
+                      </span>
+                    </>
+                  )}
+                  <span className="helper-note">
+                    {room.roundNumber >= room.totalRounds
+                      ? `Showing final results in ${nextRoundSec}s…`
+                      : `Next round in ${nextRoundSec}s…`}
+                  </span>
+                </div>
+              )}
+
+              <div className="cards-grid" data-testid="cards-grid">
+                {room.currentRound?.cards.map((card) => {
+                  const isUsed = usedCardIds.has(card.id);
+                  const disabled = !isPlaying || isUsed || !expectsOperand;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      className={`playing-card ${card.color} ${isUsed ? 'used' : ''}`}
+                      data-testid={`card-${card.id}`}
+                      data-card-value={card.value}
+                      data-used={isUsed ? 'true' : 'false'}
+                      disabled={disabled}
+                      onClick={() => handleTapCard(card)}
+                      aria-label={`${card.rank} of ${card.suit}, value ${card.value}${isUsed ? ', used' : ''}`}
+                      title={
+                        isUsed
+                          ? 'Card already used (tap Undo or Clear to restore)'
+                          : !isPlaying
+                            ? 'Round ended'
+                            : !expectsOperand
+                              ? 'Tap an operator (+ - * /) before the next card'
+                              : `Use ${card.rank} (${card.value})`
+                      }
+                    >
+                      <div className="card-corner">
+                        <span>{card.rank}</span>
+                        <span>{card.symbol}</span>
+                      </div>
+
+                      <div className="card-center">
+                        <span className="card-pip">{card.symbol}</span>
+                        {card.isFaceCard && (
+                          <span
+                            className="card-value-badge"
+                            data-testid={`face-value-${card.id}`}
+                          >
+                            = {card.value}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="card-corner card-corner-bottom">
+                        <span>{card.rank}</span>
+                        <span>{card.symbol}</span>
+                      </div>
+
+                      {isUsed && (
+                        <div className="used-stamp">
+                          <span>USED</span>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="expression-box" data-testid="expression-display">
+                {formattedExpr ? (
+                  <span className="expression-text">{formattedExpr}</span>
+                ) : (
+                  <span className="expression-placeholder">
+                    Tap cards and operators to build 24…
+                  </span>
+                )}
+              </div>
+
+              {privateFeedback && (
+                <div
+                  className="alert alert-error"
+                  role="alert"
+                  data-testid="private-feedback"
+                >
+                  {privateFeedback}
+                </div>
+              )}
+
+              {isPlaying && (
+                <p className="helper-note" data-testid="builder-hint">
+                  {builderHint}
+                </p>
+              )}
+
+              <div className="keypad" aria-label="Operators and parentheses">
+                {['+', '-', '*', '/'].map((op) => (
+                  <button
+                    key={op}
+                    type="button"
+                    className="key-btn"
+                    data-testid={`op-${op}`}
+                    disabled={!canTapOperator}
+                    title={
+                      canTapOperator
+                        ? `Insert ${op}`
+                        : 'Select a card or ")" before an operator'
+                    }
+                    onClick={() => handleTapOp(op)}
+                  >
+                    {op === '*' ? '×' : op === '/' ? '÷' : op}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="key-btn"
+                  data-testid="op-("
+                  disabled={!canTapOpenParen}
+                  title={
+                    canTapOpenParen
+                      ? 'Insert ('
+                      : 'Insert an operator before "("'
+                  }
+                  onClick={() => handleTapParen('(')}
+                >
+                  (
+                </button>
+                <button
+                  type="button"
+                  className="key-btn"
+                  data-testid="op-)"
+                  disabled={!canTapCloseParen}
+                  title={
+                    canTapCloseParen
+                      ? 'Insert )'
+                      : openParenCount <= 0
+                        ? 'No open parenthesis to close'
+                        : 'Select a card before ")"'
+                  }
+                  onClick={() => handleTapParen(')')}
+                >
+                  )
+                </button>
+              </div>
+
+              <div className="action-row">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  data-testid="undo-btn"
+                  disabled={!canUndo}
+                  title={canUndo ? 'Remove last item' : 'Nothing to undo'}
+                  onClick={handleUndo}
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  data-testid="clear-btn"
+                  disabled={!canClear}
+                  title={canClear ? 'Reset expression and hand' : 'Expression is empty'}
+                  onClick={handleClear}
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="submit-btn"
+                  disabled={!canSubmit}
+                  title={canSubmit ? 'Submit expression' : builderHint}
+                  onClick={handleSubmit}
+                >
+                  {submitting ? 'Checking…' : 'Submit = 24'}
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+
+        {room && room.phase === 'match_over' && room.matchResult && (
+          <section className="panel form-stack" data-testid="match-over-view">
+            <h2 data-testid="match-winner-heading">
+              {room.matchResult.isTie
+                ? `It's a Tie! (${room.matchResult.winners
+                    .map((w) => w.nickname)
+                    .join(' & ')})`
+                : `Winner: ${room.matchResult.winners[0]?.nickname}!`}
+            </h2>
+
+            {room.roundResult && (
+              <div className="alert alert-info">
+                Round {room.totalRounds}{' '}
+                {room.roundResult.outcome === 'won'
+                  ? `won by ${room.roundResult.winnerNickname} with ${room.roundResult.winningExpression} = 24`
+                  : `timed out — sample solution: ${room.roundResult.revealedSolution} = 24`}
+              </div>
+            )}
+
+            <div>
+              <h3>Final Scoreboard</h3>
+              <ul className="standings-list" data-testid="final-standings">
+                {room.matchResult.standings.map((p, idx) => {
+                  const isTop = p.score === room.matchResult.topScore;
+                  return (
+                    <li
+                      key={p.id}
+                      className={`standing-row ${isTop ? 'winner' : ''}`}
+                    >
+                      <span className="player-name">
+                        <span>#{idx + 1}</span>
+                        <span>{p.nickname}</span>
+                        {p.id === me?.id && (
+                          <span className="pill pill-you">You</span>
+                        )}
+                        {p.isHost && (
+                          <span className="pill pill-host">Host</span>
+                        )}
+                      </span>
+                      <strong>{p.score} pts</strong>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            <div className="lobby-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="play-again-btn"
+                disabled={!isHost}
+                onClick={handlePlayAgain}
+                style={{ flex: 1 }}
+              >
+                Play Again
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                data-testid="leave-room-btn"
+                onClick={handleLeaveRoom}
+              >
+                Leave Room
+              </button>
+            </div>
+
+            {!isHost && (
+              <p className="helper-note" data-testid="play-again-disabled-reason">
+                Only the host ({hostPlayer?.nickname ?? 'Host'}) can start Play
+                Again.
+              </p>
+            )}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}

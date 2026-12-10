@@ -1,0 +1,26 @@
+{
+  "name": "24-rush",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multiplayer 24 card game built with React, Vite, Express, and Socket.IO",
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c green,cyan \"node --watch server/index.js\" \"vite\"",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

@@ -1,0 +1,422 @@
+const SUITS = [
+  { key: 'spades', symbol: '♠', color: 'black' },
+  { key: 'hearts', symbol: '♥', color: 'red' },
+  { key: 'clubs', symbol: '♣', color: 'black' },
+  { key: 'diamonds', symbol: '♦', color: 'red' }
+];
+
+const RANKS = [
+  { rank: 'A', value: 1, isFaceCard: true },
+  { rank: '2', value: 2, isFaceCard: false },
+  { rank: '3', value: 3, isFaceCard: false },
+  { rank: '4', value: 4, isFaceCard: false },
+  { rank: '5', value: 5, isFaceCard: false },
+  { rank: '6', value: 6, isFaceCard: false },
+  { rank: '7', value: 7, isFaceCard: false },
+  { rank: '8', value: 8, isFaceCard: false },
+  { rank: '9', value: 9, isFaceCard: false },
+  { rank: '10', value: 10, isFaceCard: false },
+  { rank: 'J', value: 11, isFaceCard: true },
+  { rank: 'Q', value: 12, isFaceCard: true },
+  { rank: 'K', value: 13, isFaceCard: true }
+];
+
+export class DivisionByZeroError extends Error {
+  constructor() {
+    super('Division by zero is not allowed');
+    this.name = 'DivisionByZeroError';
+  }
+}
+
+function gcd(a, b) {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x;
+}
+
+export function frac(numerator, denominator = 1n) {
+  let n = BigInt(numerator);
+  let d = BigInt(denominator);
+  if (d === 0n) {
+    throw new DivisionByZeroError();
+  }
+  if (d < 0n) {
+    n = -n;
+    d = -d;
+  }
+  if (n === 0n) {
+    return { n: 0n, d: 1n };
+  }
+  const g = gcd(n, d);
+  return { n: n / g, d: d / g };
+}
+
+export function addFrac(a, b) {
+  return frac(a.n * b.d + b.n * a.d, a.d * b.d);
+}
+
+export function subFrac(a, b) {
+  return frac(a.n * b.d - b.n * a.d, a.d * b.d);
+}
+
+export function mulFrac(a, b) {
+  return frac(a.n * b.n, a.d * b.d);
+}
+
+export function divFrac(a, b) {
+  if (b.n === 0n) {
+    throw new DivisionByZeroError();
+  }
+  return frac(a.n * b.d, a.d * b.n);
+}
+
+export function isEqual24(f) {
+  return f.n === 24n && f.d === 1n;
+}
+
+export function formatFrac(f) {
+  if (f.d === 1n) {
+    return f.n.toString();
+  }
+  return `${f.n}/${f.d}`;
+}
+
+export function createDeck() {
+  const deck = [];
+  for (const suit of SUITS) {
+    for (const r of RANKS) {
+      deck.push({
+        id: `${r.rank}-${suit.key}`,
+        rank: r.rank,
+        suit: suit.key,
+        symbol: suit.symbol,
+        color: suit.color,
+        value: r.value,
+        isFaceCard: r.isFaceCard
+      });
+    }
+  }
+  return deck;
+}
+
+function wrapIfNeeded(node, parentPrec, isRightOperand, op) {
+  if (node.prec === 3) {
+    return node.expr;
+  }
+  const needParens =
+    node.prec < parentPrec ||
+    (isRightOperand && node.prec === parentPrec && (op === '-' || op === '/'));
+  return needParens ? `(${node.expr})` : node.expr;
+}
+
+function combineExpr(left, right, op, value) {
+  const prec = op === '+' || op === '-' ? 1 : 2;
+  const leftStr = wrapIfNeeded(left, prec, false, op);
+  const rightStr = wrapIfNeeded(right, prec, true, op);
+  return {
+    value,
+    prec,
+    expr: `${leftStr} ${op} ${rightStr}`
+  };
+}
+
+/**
+ * Finds one valid 24 expression for the given array of integer card values,
+ * or returns null if unsolvable.
+ */
+export function solve24(values) {
+  const initial = values.map((v) => ({
+    value: frac(v, 1n),
+    prec: 3,
+    expr: String(v)
+  }));
+
+  function search(items) {
+    if (items.length === 1) {
+      return isEqual24(items[0].value) ? items[0].expr : null;
+    }
+
+    for (let i = 0; i < items.length; i += 1) {
+      for (let j = i + 1; j < items.length; j += 1) {
+        const a = items[i];
+        const b = items[j];
+        const rest = items.filter((_, idx) => idx !== i && idx !== j);
+
+        const candidates = [
+          combineExpr(a, b, '+', addFrac(a.value, b.value)),
+          combineExpr(a, b, '*', mulFrac(a.value, b.value)),
+          combineExpr(a, b, '-', subFrac(a.value, b.value)),
+          combineExpr(b, a, '-', subFrac(b.value, a.value))
+        ];
+
+        if (b.value.n !== 0n) {
+          candidates.push(combineExpr(a, b, '/', divFrac(a.value, b.value)));
+        }
+        if (a.value.n !== 0n) {
+          candidates.push(combineExpr(b, a, '/', divFrac(b.value, a.value)));
+        }
+
+        for (const next of candidates) {
+          const found = search([...rest, next]);
+          if (found) {
+            return found;
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
+  return search(initial);
+}
+
+/**
+ * Deals 4 distinct playing cards from a standard 52-card deck that have at least one valid solution.
+ */
+export function dealSolvableHand(rng = Math.random) {
+  const deck = createDeck();
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const copy = [...deck];
+    for (let i = copy.length - 1; i > copy.length - 5; i -= 1) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    const cards = copy.slice(copy.length - 4);
+    const sampleSolution = solve24(cards.map((c) => c.value));
+    if (sampleSolution) {
+      return { cards, sampleSolution };
+    }
+  }
+  throw new Error('Failed to deal a solvable 24 hand');
+}
+
+function tokenizeExpression(input) {
+  const tokens = [];
+  let i = 0;
+
+  while (i < input.length) {
+    const ch = input[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch >= '0' && ch <= '9') {
+      let end = i;
+      while (end < input.length && input[end] >= '0' && input[end] <= '9') {
+        end += 1;
+      }
+      const raw = input.slice(i, end);
+      tokens.push({ type: 'num', value: Number(raw), raw });
+      i = end;
+      continue;
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/') {
+      tokens.push({ type: 'op', value: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === '(' || ch === ')') {
+      tokens.push({ type: 'paren', value: ch });
+      i += 1;
+      continue;
+    }
+    throw new Error(`Invalid character "${ch}" — only card numbers, + - * / and parentheses are allowed`);
+  }
+
+  return tokens;
+}
+
+function parseAST(tokens) {
+  let pos = 0;
+  const usedNumbers = [];
+
+  function peek() {
+    return tokens[pos] ?? null;
+  }
+
+  function consume() {
+    const tok = tokens[pos];
+    pos += 1;
+    return tok;
+  }
+
+  function parseExpr() {
+    let left = parseTerm();
+    while (peek()?.type === 'op' && (peek().value === '+' || peek().value === '-')) {
+      const op = consume().value;
+      const right = parseTerm();
+      left = { kind: 'bin', op, left, right };
+    }
+    return left;
+  }
+
+  function parseTerm() {
+    let left = parseFactor();
+    while (peek()?.type === 'op' && (peek().value === '*' || peek().value === '/')) {
+      const op = consume().value;
+      const right = parseFactor();
+      left = { kind: 'bin', op, left, right };
+    }
+    return left;
+  }
+
+  function parseFactor() {
+    const tok = peek();
+    if (!tok) {
+      throw new Error('Incomplete expression');
+    }
+    if (tok.type === 'num') {
+      consume();
+      usedNumbers.push(tok.value);
+      return { kind: 'num', value: frac(tok.value, 1n) };
+    }
+    if (tok.type === 'paren' && tok.value === '(') {
+      consume();
+      if (peek()?.type === 'paren' && peek().value === ')') {
+        throw new Error('Empty parentheses are not allowed');
+      }
+      const expr = parseExpr();
+      const close = peek();
+      if (!close || close.type !== 'paren' || close.value !== ')') {
+        throw new Error('Missing closing parenthesis');
+      }
+      consume();
+      return expr;
+    }
+    if (tok.type === 'op') {
+      throw new Error(`Unexpected operator "${tok.value}"`);
+    }
+    throw new Error(`Unexpected token "${tok.value}"`);
+  }
+
+  if (tokens.length === 0) {
+    throw new Error('Enter an expression using all 4 cards');
+  }
+
+  const ast = parseExpr();
+  if (pos < tokens.length) {
+    const leftover = tokens[pos];
+    if (leftover.type === 'num') {
+      throw new Error('Missing operator between numbers (joined digits are not allowed)');
+    }
+    throw new Error(`Unexpected "${leftover.value}" in expression`);
+  }
+
+  return { ast, usedNumbers };
+}
+
+function evalAST(node) {
+  if (node.kind === 'num') {
+    return node.value;
+  }
+  const left = evalAST(node.left);
+  const right = evalAST(node.right);
+  switch (node.op) {
+    case '+':
+      return addFrac(left, right);
+    case '-':
+      return subFrac(left, right);
+    case '*':
+      return mulFrac(left, right);
+    case '/':
+      return divFrac(left, right);
+    default:
+      throw new Error(`Unknown operator "${node.op}"`);
+  }
+}
+
+/**
+ * Validates a player's expression against the 4 dealt cards using exact fraction math.
+ * Returns { ok: true, formattedValue: '24' } or { ok: false, error: string }.
+ */
+export function evaluateSubmission(expression, cards, usedCardIds = null) {
+  if (typeof expression !== 'string') {
+    return { ok: false, error: 'Expression must be a string' };
+  }
+  const trimmed = expression.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Build an expression using all 4 cards first' };
+  }
+  if (trimmed.length > 200) {
+    return { ok: false, error: 'Expression is too long' };
+  }
+
+  if (Array.isArray(usedCardIds)) {
+    const expectedIds = new Set(cards.map((c) => c.id));
+    const seenIds = new Set();
+    for (const id of usedCardIds) {
+      if (!expectedIds.has(id)) {
+        return { ok: false, error: 'Invalid card reference' };
+      }
+      if (seenIds.has(id)) {
+        return { ok: false, error: 'Each card can only be used once' };
+      }
+      seenIds.add(id);
+    }
+    if (seenIds.size !== 4) {
+      return { ok: false, error: `Use all 4 cards (${seenIds.size}/4 used)` };
+    }
+  }
+
+  let tokens;
+  let parsed;
+  try {
+    tokens = tokenizeExpression(trimmed);
+    parsed = parseAST(tokens);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+
+  const dealtCounts = new Map();
+  for (const card of cards) {
+    dealtCounts.set(card.value, (dealtCounts.get(card.value) ?? 0) + 1);
+  }
+  const remaining = new Map(dealtCounts);
+
+  for (const num of parsed.usedNumbers) {
+    const available = remaining.get(num) ?? 0;
+    if (available > 0) {
+      remaining.set(num, available - 1);
+    } else if (dealtCounts.has(num)) {
+      return {
+        ok: false,
+        error: `Card value ${num} was reused — each card can only be used once`
+      };
+    } else {
+      return {
+        ok: false,
+        error: `Number ${num} is not in the dealt cards (extra numbers and joined digits are not allowed)`
+      };
+    }
+  }
+
+  const unusedCount = [...remaining.values()].reduce((sum, count) => sum + count, 0);
+  if (unusedCount > 0) {
+    return {
+      ok: false,
+      error: `Must use all 4 cards once (${4 - unusedCount}/4 used)`
+    };
+  }
+
+  let result;
+  try {
+    result = evalAST(parsed.ast);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+
+  if (!isEqual24(result)) {
+    return {
+      ok: false,
+      error: `Your expression equals ${formatFrac(result)}, not 24`
+    };
+  }
+
+  return { ok: true, formattedValue: '24' };
+}
