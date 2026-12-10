@@ -2,6 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { io } from 'socket.io-client';
 
 const SESSION_KEY = '24rush.session.v1';
+const THEME_KEY = '24rush.theme.v1';
+
+function loadSavedTheme() {
+  try {
+    const saved = window.localStorage.getItem(THEME_KEY);
+    return saved === 'felt' || saved === 'paper' ? saved : 'paper';
+  } catch {
+    return 'paper';
+  }
+}
 
 function getRoomCodeFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -57,6 +67,7 @@ function formatTokens(tokens) {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState(() => loadSavedTheme());
   const [inviteCode, setInviteCode] = useState(() => getRoomCodeFromUrl());
   const socketRef = useRef(null);
 
@@ -503,14 +514,54 @@ export default function App() {
     ? `${window.location.origin}/?room=${room.roomCode}`
     : '';
 
+  const handleThemeChange = (nextTheme) => {
+    setTheme(nextTheme);
+    try {
+      window.localStorage.setItem(THEME_KEY, nextTheme);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={theme}>
       <div className="container">
         <header className="brand-header">
-          <h1 className="brand-title">24 Rush</h1>
-          <p className="brand-subtitle">
-            Use all 4 cards once with + − × ÷ ( ) to make 24
-          </p>
+          <div className="brand-left">
+            <div className="brand-badge" aria-hidden="true">
+              <span className="brand-badge-num">24</span>
+              <span className="brand-badge-sub">CARD</span>
+            </div>
+            <div>
+              <h1 className="brand-title">24 Rush</h1>
+              <p className="brand-subtitle">
+                Use every card once with + − × ÷ ( )
+              </p>
+            </div>
+          </div>
+          <div
+            className="theme-switcher"
+            role="group"
+            aria-label="Choose table theme"
+            data-testid="theme-switcher"
+          >
+            <button
+              type="button"
+              className={`theme-btn ${theme === 'paper' ? 'active' : ''}`}
+              data-testid="theme-paper-btn"
+              onClick={() => handleThemeChange('paper')}
+            >
+              Paper Studio
+            </button>
+            <button
+              type="button"
+              className={`theme-btn ${theme === 'felt' ? 'active' : ''}`}
+              data-testid="theme-felt-btn"
+              onClick={() => handleThemeChange('felt')}
+            >
+              Green Felt
+            </button>
+          </div>
         </header>
 
         {!connected && (
@@ -836,13 +887,13 @@ export default function App() {
                               : `Use ${card.rank} (${card.value})`
                       }
                     >
-                      <div className="card-corner">
+                      <div className="card-top-row">
                         <span>{card.rank}</span>
                         <span>{card.symbol}</span>
                       </div>
 
                       <div className="card-center">
-                        <span className="card-pip">{card.symbol}</span>
+                        <span className="card-center-rank">{card.rank}</span>
                         {card.isFaceCard && (
                           <span
                             className="card-value-badge"
@@ -853,8 +904,7 @@ export default function App() {
                         )}
                       </div>
 
-                      <div className="card-corner card-corner-bottom">
-                        <span>{card.rank}</span>
+                      <div className="card-bottom-row">
                         <span>{card.symbol}</span>
                       </div>
 
