@@ -1137,6 +1137,52 @@ input {
   border-color: #6ee7b7;
 }
 
+/* Friends & Invites */
+.invite-toast {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.invite-toast-text {
+  font-size: 0.92rem;
+}
+
+.friend-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.friend-code-pill {
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--gold-soft);
+  color: var(--gold);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.friend-add-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.friend-add-form .text-input {
+  flex: 1 1 200px;
+}
+
+.app-shell[data-theme='paper'] .friend-code-pill {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #057a55;
+}
+
 /* =========================================================
    New Feature Components (Targets, Skip, Reactions, Stats, MVP)
    ========================================================= */

@@ -36,6 +36,7 @@ function serializeUserResponse(record) {
     name: record.name,
     email: record.email,
     picture: record.picture,
+    friendCode: record.friendCode,
     stats: record.stats,
     levelInfo: getLevelInfo(record.stats?.xp ?? 0)
   };
@@ -49,6 +50,56 @@ export function createAppServer(options = {}) {
   });
 
   const profileStore = options.profileStore ?? new ProfileStore();
+  const onlineUsers = new Map(); // sub -> Set<Socket>
+  const userActiveRooms = new Map(); // sub -> roomCode
+
+  const buildFriendsPayload = (sub) => {
+    const overview = profileStore.getFriendsOverview(sub);
+    if (!overview) return null;
+    return {
+      ...overview,
+      friends: overview.friends.map((f) => {
+        const sockets = onlineUsers.get(f.sub);
+        const activeCode = userActiveRooms.get(f.sub) ?? null;
+        const activeRoom = activeCode ? roomManager.getRoomInfo(activeCode) : null;
+        return {
+          ...f,
+          online: Boolean(sockets && sockets.size > 0),
+          activeRoom
+        };
+      })
+    };
+  };
+
+  const emitToSub = (sub, event, payload) => {
+    const sockets = onlineUsers.get(sub);
+    if (!sockets) return;
+    for (const sock of sockets) {
+      sock.emit(event, payload);
+    }
+  };
+
+  const notifyFriendsState = (sub, extraSubs = []) => {
+    const targets = new Set([sub, ...extraSubs]);
+    const rec = profileStore.getProfile(sub);
+    if (rec?.friends) {
+      for (const fSub of rec.friends) {
+        targets.add(fSub);
+      }
+    }
+    for (const targetSub of targets) {
+      if (!targetSub || !onlineUsers.has(targetSub)) continue;
+      const payload = buildFriendsPayload(targetSub);
+      if (payload) {
+        emitToSub(targetSub, 'friends_state', payload);
+      }
+    }
+  };
+
+  const getSessionSub = (req) => {
+    const cookies = parseCookies(req.headers.cookie);
+    return profileStore.verifySessionToken(cookies[SESSION_COOKIE]);
+  };
 
   const roomManager = new RoomManager({
     ...options,
@@ -125,6 +176,66 @@ export function createAppServer(options = {}) {
       return;
     }
     res.json({ ok: true, user: serializeUserResponse(updated) });
+  });
+
+  app.get('/api/friends', (req, res) => {
+    const sub = getSessionSub(req);
+    if (!sub) {
+      res.status(401).json({ ok: false, error: 'Sign in with Google to use Friends' });
+      return;
+    }
+    const payload = buildFriendsPayload(sub);
+    if (!payload) {
+      res.status(404).json({ ok: false, error: 'Profile not found' });
+      return;
+    }
+    res.json({ ok: true, ...payload });
+  });
+
+  app.post('/api/friends/request', (req, res) => {
+    const sub = getSessionSub(req);
+    if (!sub) {
+      res.status(401).json({ ok: false, error: 'Sign in with Google to add friends' });
+      return;
+    }
+    const result = profileStore.sendFriendRequest(sub, req.body?.query);
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    notifyFriendsState(sub, [result.targetSub, result.friendSub].filter(Boolean));
+    res.json({ ...result, ...buildFriendsPayload(sub) });
+  });
+
+  app.post('/api/friends/respond', (req, res) => {
+    const sub = getSessionSub(req);
+    if (!sub) {
+      res.status(401).json({ ok: false, error: 'Sign in with Google to respond' });
+      return;
+    }
+    const { fromSub, accept } = req.body ?? {};
+    const result = profileStore.respondFriendRequest(sub, fromSub, Boolean(accept));
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    notifyFriendsState(sub, [fromSub].filter(Boolean));
+    res.json({ ...result, ...buildFriendsPayload(sub) });
+  });
+
+  app.delete('/api/friends/:friendSub', (req, res) => {
+    const sub = getSessionSub(req);
+    if (!sub) {
+      res.status(401).json({ ok: false, error: 'Not signed in' });
+      return;
+    }
+    const result = profileStore.removeFriend(sub, req.params.friendSub);
+    if (!result.ok) {
+      res.status(400).json(result);
+      return;
+    }
+    notifyFriendsState(sub, [req.params.friendSub]);
+    res.json({ ...result, ...buildFriendsPayload(sub) });
   });
 
   app.get('/api/rooms/:code', (req, res) => {
@@ -257,6 +368,84 @@ export function createAppServer(options = {}) {
       }
     };
 
+    const registerSocketUser = (sub) => {
+      const prevSub = socket.data.sub;
+      if (prevSub && prevSub !== sub) {
+        const prevSet = onlineUsers.get(prevSub);
+        if (prevSet) {
+          prevSet.delete(socket);
+          if (prevSet.size === 0) {
+            onlineUsers.delete(prevSub);
+            userActiveRooms.delete(prevSub);
+          }
+        }
+        notifyFriendsState(prevSub);
+      }
+      socket.data.sub = sub || null;
+      if (sub && profileStore.getProfile(sub)) {
+        if (!onlineUsers.has(sub)) {
+          onlineUsers.set(sub, new Set());
+        }
+        onlineUsers.get(sub).add(socket);
+        if (socket.data.roomCode) {
+          userActiveRooms.set(sub, socket.data.roomCode);
+        }
+        notifyFriendsState(sub);
+      }
+    };
+
+    const initialCookies = parseCookies(socket.handshake.headers?.cookie);
+    const initialSub = profileStore.verifySessionToken(initialCookies[SESSION_COOKIE]);
+    if (initialSub) {
+      registerSocketUser(initialSub);
+    }
+
+    socket.on('auth_refresh', (payload = {}, cb) => {
+      const cookieHeader = socket.handshake.headers?.cookie;
+      const cookies = parseCookies(cookieHeader);
+      const cookieSub = profileStore.verifySessionToken(cookies[SESSION_COOKIE]);
+      const nextSub = payload?.signedOut ? null : cookieSub;
+      registerSocketUser(nextSub);
+      respond(cb, { ok: true, friendsState: nextSub ? buildFriendsPayload(nextSub) : null });
+    });
+
+    socket.on('invite_friend', (payload = {}, cb) => {
+      const fromSub = socket.data.sub;
+      if (!fromSub) {
+        respond(cb, { ok: false, error: 'Sign in with Google to invite friends' });
+        return;
+      }
+      const sender = profileStore.getProfile(fromSub);
+      const { toSub, roomCode } = payload ?? {};
+      if (!sender || !sender.friends?.includes(toSub)) {
+        respond(cb, { ok: false, error: 'Player is not in your friends list' });
+        return;
+      }
+      const code = roomManager.normalizeRoomCode(roomCode || socket.data.roomCode);
+      const roomInfo = code ? roomManager.getRoomInfo(code) : null;
+      if (!roomInfo) {
+        respond(cb, { ok: false, error: 'Create or join a room first before inviting' });
+        return;
+      }
+      const targetSockets = onlineUsers.get(toSub);
+      if (!targetSockets || targetSockets.size === 0) {
+        respond(cb, { ok: false, error: 'Friend is currently offline' });
+        return;
+      }
+      emitToSub(toSub, 'room_invite', {
+        id: crypto.randomUUID(),
+        fromSub,
+        fromName: sender.name,
+        fromPicture: sender.picture || '',
+        roomCode: roomInfo.roomCode,
+        playerCount: roomInfo.playerCount,
+        maxPlayers: roomInfo.maxPlayers,
+        phase: roomInfo.phase,
+        sentAt: Date.now()
+      });
+      respond(cb, { ok: true });
+    });
+
     const leavePreviousRoomIfNeeded = () => {
       const { roomCode, playerId } = socket.data;
       if (roomCode && playerId) {
@@ -284,6 +473,10 @@ export function createAppServer(options = {}) {
       socket.data.roomCode = result.roomCode;
       socket.data.playerId = result.playerId;
       socket.join(result.roomCode);
+      if (socket.data.sub) {
+        userActiveRooms.set(socket.data.sub, result.roomCode);
+        notifyFriendsState(socket.data.sub);
+      }
       respond(cb, result);
       socket.emit('room_state', result.state);
     });
@@ -302,6 +495,10 @@ export function createAppServer(options = {}) {
       socket.data.roomCode = result.roomCode;
       socket.data.playerId = result.playerId;
       socket.join(result.roomCode);
+      if (socket.data.sub) {
+        userActiveRooms.set(socket.data.sub, result.roomCode);
+        notifyFriendsState(socket.data.sub);
+      }
       respond(cb, result);
     });
 
@@ -318,6 +515,10 @@ export function createAppServer(options = {}) {
       socket.data.roomCode = result.roomCode;
       socket.data.playerId = result.playerId;
       socket.join(result.roomCode);
+      if (socket.data.sub) {
+        userActiveRooms.set(socket.data.sub, result.roomCode);
+        notifyFriendsState(socket.data.sub);
+      }
       respond(cb, result);
     });
 
@@ -420,11 +621,27 @@ export function createAppServer(options = {}) {
       const result = roomManager.leaveRoom({ roomCode, playerId });
       socket.data.roomCode = null;
       socket.data.playerId = null;
+      if (socket.data.sub) {
+        userActiveRooms.delete(socket.data.sub);
+        notifyFriendsState(socket.data.sub);
+      }
       respond(cb, result);
     });
 
     socket.on('disconnect', () => {
       roomManager.handleDisconnect(socket.id);
+      const sub = socket.data.sub;
+      if (sub) {
+        const set = onlineUsers.get(sub);
+        if (set) {
+          set.delete(socket);
+          if (set.size === 0) {
+            onlineUsers.delete(sub);
+            userActiveRooms.delete(sub);
+          }
+        }
+        notifyFriendsState(sub);
+      }
     });
   });
 

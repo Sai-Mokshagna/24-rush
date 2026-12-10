@@ -194,11 +194,20 @@ export class ProfileStore {
   upsertGoogleUser(googleUser, guestStats = null) {
     const existing = this.profiles.get(googleUser.sub);
     const stats = mergeStats(existing?.stats, guestStats);
+    const friendCode = existing?.friendCode || this.#generateFriendCode();
     const record = {
       sub: googleUser.sub,
       name: googleUser.name,
       email: googleUser.email,
       picture: googleUser.picture,
+      friendCode,
+      friends: Array.isArray(existing?.friends) ? existing.friends : [],
+      incomingRequests: Array.isArray(existing?.incomingRequests)
+        ? existing.incomingRequests
+        : [],
+      outgoingRequests: Array.isArray(existing?.outgoingRequests)
+        ? existing.outgoingRequests
+        : [],
       stats,
       updatedAt: Date.now()
     };
@@ -208,7 +217,162 @@ export class ProfileStore {
   }
 
   getProfile(sub) {
-    return this.profiles.get(sub) ?? null;
+    const rec = this.profiles.get(sub) ?? null;
+    if (rec && !rec.friendCode) {
+      rec.friendCode = this.#generateFriendCode();
+      rec.friends = Array.isArray(rec.friends) ? rec.friends : [];
+      rec.incomingRequests = Array.isArray(rec.incomingRequests)
+        ? rec.incomingRequests
+        : [];
+      rec.outgoingRequests = Array.isArray(rec.outgoingRequests)
+        ? rec.outgoingRequests
+        : [];
+      this.#save();
+    }
+    return rec;
+  }
+
+  findProfileByCodeOrEmail(query) {
+    const clean = typeof query === 'string' ? query.trim() : '';
+    if (!clean) return null;
+    const upper = clean.toUpperCase();
+    const lower = clean.toLowerCase();
+    for (const rec of this.profiles.values()) {
+      if (rec.friendCode && rec.friendCode.toUpperCase() === upper) {
+        return rec;
+      }
+      if (rec.email && rec.email.toLowerCase() === lower) {
+        return rec;
+      }
+    }
+    return null;
+  }
+
+  sendFriendRequest(fromSub, query) {
+    const sender = this.getProfile(fromSub);
+    if (!sender) {
+      return { ok: false, error: 'Sign in with Google to add friends' };
+    }
+    const target = this.findProfileByCodeOrEmail(query);
+    if (!target) {
+      return {
+        ok: false,
+        error: 'No signed-in player found with that Friend Code or Email'
+      };
+    }
+    if (target.sub === fromSub) {
+      return { ok: false, error: 'You cannot add yourself as a friend' };
+    }
+    if (sender.friends.includes(target.sub)) {
+      return { ok: false, error: `${target.name} is already your friend` };
+    }
+
+    // If target already sent us a request, accept immediately!
+    const existingIncoming = sender.incomingRequests.find(
+      (r) => r.fromSub === target.sub
+    );
+    if (existingIncoming) {
+      return this.respondFriendRequest(fromSub, target.sub, true);
+    }
+
+    if (sender.outgoingRequests.some((r) => r.toSub === target.sub)) {
+      return {
+        ok: false,
+        error: `Friend request to ${target.name} is already pending`
+      };
+    }
+
+    const now = Date.now();
+    sender.outgoingRequests.push({
+      toSub: target.sub,
+      toName: target.name,
+      toPicture: target.picture || '',
+      createdAt: now
+    });
+    target.incomingRequests.push({
+      fromSub: sender.sub,
+      fromName: sender.name,
+      fromPicture: sender.picture || '',
+      fromFriendCode: sender.friendCode,
+      createdAt: now
+    });
+    this.#save();
+
+    return {
+      ok: true,
+      autoAccepted: false,
+      targetSub: target.sub,
+      targetName: target.name
+    };
+  }
+
+  respondFriendRequest(sub, fromSub, accept) {
+    const me = this.getProfile(sub);
+    const other = this.getProfile(fromSub);
+    if (!me) {
+      return { ok: false, error: 'Profile not found' };
+    }
+
+    const hadRequest = me.incomingRequests.some((r) => r.fromSub === fromSub);
+    me.incomingRequests = me.incomingRequests.filter((r) => r.fromSub !== fromSub);
+    if (other) {
+      other.outgoingRequests = other.outgoingRequests.filter(
+        (r) => r.toSub !== sub
+      );
+    }
+
+    if (accept && hadRequest && other) {
+      if (!me.friends.includes(fromSub)) {
+        me.friends.push(fromSub);
+      }
+      if (!other.friends.includes(sub)) {
+        other.friends.push(sub);
+      }
+    }
+
+    this.#save();
+    return {
+      ok: true,
+      accepted: Boolean(accept && hadRequest && other),
+      friendSub: fromSub
+    };
+  }
+
+  removeFriend(sub, friendSub) {
+    const me = this.getProfile(sub);
+    const other = this.getProfile(friendSub);
+    if (!me) {
+      return { ok: false, error: 'Profile not found' };
+    }
+    me.friends = me.friends.filter((id) => id !== friendSub);
+    if (other) {
+      other.friends = other.friends.filter((id) => id !== sub);
+    }
+    this.#save();
+    return { ok: true };
+  }
+
+  getFriendsOverview(sub) {
+    const me = this.getProfile(sub);
+    if (!me) return null;
+
+    const friends = me.friends
+      .map((fSub) => this.getProfile(fSub))
+      .filter(Boolean)
+      .map((f) => ({
+        sub: f.sub,
+        name: f.name,
+        picture: f.picture || '',
+        friendCode: f.friendCode,
+        level: getLevelInfo(f.stats?.xp ?? 0).level
+      }));
+
+    return {
+      friendCode: me.friendCode,
+      friends,
+      incomingRequests: me.incomingRequests,
+      outgoingRequests: me.outgoingRequests
+    };
   }
 
   updateStats(sub, incomingStats) {
@@ -333,6 +497,21 @@ export class ProfileStore {
     } catch {
       return null;
     }
+  }
+
+  #generateFriendCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      let code = '';
+      for (let i = 0; i < 6; i += 1) {
+        code += alphabet[crypto.randomInt(0, alphabet.length)];
+      }
+      const exists = [...this.profiles.values()].some(
+        (p) => p.friendCode === code
+      );
+      if (!exists) return code;
+    }
+    return crypto.randomBytes(3).toString('hex').toUpperCase();
   }
 
   #load() {

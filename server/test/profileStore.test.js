@@ -1,6 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { io as ioc } from 'socket.io-client';
+import { createAppServer } from '../index.js';
 import {
   ProfileStore,
   createEmptyStats,
@@ -273,5 +275,125 @@ describe('ProfileStore, levels, and session tokens', () => {
     expect(reloadedBoard).toHaveLength(1);
     expect(reloadedBoard[0].nickname).toBe('Alice');
     expect(reloadedBoard[0].solveTimeMs).toBe(7400);
+  });
+
+  it('manages friend codes, requests, accept/remove, and live room invites', async () => {
+    const stamp = `${Date.now()}-${Math.random()}`;
+    const store = new ProfileStore({
+      dataFile: path.join(os.tmpdir(), `24-rush-friends-${stamp}.json`),
+      dailyFile: path.join(os.tmpdir(), `24-rush-friends-daily-${stamp}.json`),
+      sessionSecret: 'test-secret',
+      googleClientId: ''
+    });
+
+    const alice = store.upsertGoogleUser({
+      sub: 'sub-alice',
+      name: 'Alice',
+      email: 'alice@example.com',
+      picture: ''
+    });
+    const bob = store.upsertGoogleUser({
+      sub: 'sub-bob',
+      name: 'Bob',
+      email: 'bob@example.com',
+      picture: ''
+    });
+    expect(alice.friendCode).toHaveLength(6);
+    expect(bob.friendCode).toHaveLength(6);
+
+    const appServer = createAppServer({ profileStore: store });
+    await new Promise((resolve) => appServer.server.listen(0, '127.0.0.1', resolve));
+    const { port } = appServer.server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const aliceCookie = `24rush_session=${encodeURIComponent(store.signSessionToken('sub-alice'))}`;
+    const bobCookie = `24rush_session=${encodeURIComponent(store.signSessionToken('sub-bob'))}`;
+
+    const aliceSocket = ioc(baseUrl, {
+      transports: ['websocket'],
+      extraHeaders: { cookie: aliceCookie }
+    });
+    const bobSocket = ioc(baseUrl, {
+      transports: ['websocket'],
+      extraHeaders: { cookie: bobCookie }
+    });
+
+    try {
+      await Promise.all([
+        new Promise((r) => aliceSocket.on('connect', r)),
+        new Promise((r) => bobSocket.on('connect', r))
+      ]);
+
+      // Alice sends friend request using Bob's friend code
+      const reqRes = await fetch(`${baseUrl}/api/friends/request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: aliceCookie
+        },
+        body: JSON.stringify({ query: bob.friendCode })
+      });
+      const reqJson = await reqRes.json();
+      expect(reqJson.ok).toBe(true);
+
+      // Bob accepts
+      const accRes = await fetch(`${baseUrl}/api/friends/respond`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: bobCookie
+        },
+        body: JSON.stringify({ fromSub: 'sub-alice', accept: true })
+      });
+      const accJson = await accRes.json();
+      expect(accJson.ok).toBe(true);
+      expect(accJson.friends.map((f) => f.sub)).toContain('sub-alice');
+
+      // Alice creates a room -> Bob sees Alice's activeRoom in friends_state
+      const presencePromise = new Promise((resolve) => {
+        bobSocket.on('friends_state', (state) => {
+          const a = state.friends?.find((f) => f.sub === 'sub-alice');
+          if (a?.online && a?.activeRoom?.roomCode) {
+            resolve(a);
+          }
+        });
+      });
+
+      const created = await new Promise((resolve) => {
+        aliceSocket.emit('create_room', { nickname: 'Alice' }, resolve);
+      });
+      expect(created.ok).toBe(true);
+
+      const alicePresence = await presencePromise;
+      expect(alicePresence.activeRoom.roomCode).toBe(created.roomCode);
+
+      // Alice invites Bob -> Bob receives room_invite
+      const invitePromise = new Promise((resolve) => {
+        bobSocket.once('room_invite', resolve);
+      });
+      const invAck = await new Promise((resolve) => {
+        aliceSocket.emit(
+          'invite_friend',
+          { toSub: 'sub-bob', roomCode: created.roomCode },
+          resolve
+        );
+      });
+      expect(invAck.ok).toBe(true);
+      const receivedInvite = await invitePromise;
+      expect(receivedInvite.roomCode).toBe(created.roomCode);
+      expect(receivedInvite.fromName).toBe('Alice');
+
+      // Remove friend
+      const delRes = await fetch(`${baseUrl}/api/friends/sub-bob`, {
+        method: 'DELETE',
+        headers: { cookie: aliceCookie }
+      });
+      const delJson = await delRes.json();
+      expect(delJson.friends).toHaveLength(0);
+    } finally {
+      aliceSocket.disconnect();
+      bobSocket.disconnect();
+      await appServer.close();
+    }
   });
 });

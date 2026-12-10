@@ -318,6 +318,15 @@ export default function App() {
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [leaderboardTab, setLeaderboardTab] = useState('xp');
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+
+  // Friends & live invites
+  const [showFriends, setShowFriends] = useState(false);
+  const [friendsState, setFriendsState] = useState(null);
+  const [friendQuery, setFriendQuery] = useState('');
+  const [friendMsg, setFriendMsg] = useState(null);
+  const [copiedFriendCode, setCopiedFriendCode] = useState(false);
+  const [incomingInvite, setIncomingInvite] = useState(null);
+  const [invitedSubMap, setInvitedSubMap] = useState({});
   const [leaderboardData, setLeaderboardData] = useState(null);
   const [leaderboardError, setLeaderboardError] = useState('');
 
@@ -402,6 +411,14 @@ export default function App() {
         });
         setCreateNickname((prev) => prev || auth.user.name || '');
         setJoinNickname((prev) => prev || auth.user.name || '');
+        fetch('/api/friends')
+          .then((r) => r.json())
+          .then((fData) => {
+            if (!cancelled && fData?.ok) {
+              setFriendsState(fData);
+            }
+          })
+          .catch(() => {});
       }
     });
     return () => {
@@ -460,6 +477,17 @@ export default function App() {
               setStats(merged);
               setCreateNickname((prev) => prev || data.user.name || '');
               setJoinNickname((prev) => prev || data.user.name || '');
+              // Reconnect socket so the new session cookie is sent in handshake
+              if (socketRef.current) {
+                socketRef.current.disconnect();
+                socketRef.current.connect();
+              }
+              fetch('/api/friends')
+                .then((r) => r.json())
+                .then((fData) => {
+                  if (fData?.ok) setFriendsState(fData);
+                })
+                .catch(() => {});
             }
           } catch {
             // Ignore transient sign-in failure
@@ -540,6 +568,18 @@ export default function App() {
       window.setTimeout(() => {
         setReactions((prev) => prev.filter((r) => r.id !== item.id));
       }, 3200);
+    });
+
+    socket.on('friends_state', (nextFriends) => {
+      if (nextFriends) {
+        setFriendsState(nextFriends);
+      }
+    });
+
+    socket.on('room_invite', (invite) => {
+      if (invite?.roomCode) {
+        setIncomingInvite(invite);
+      }
     });
 
     return () => {
@@ -675,6 +715,12 @@ export default function App() {
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setGoogleUser(null);
+    setFriendsState(null);
+    setIncomingInvite(null);
+    if (socketRef.current) {
+      socketRef.current.disconnect();
+      socketRef.current.connect();
+    }
   };
 
   const levelInfo = useMemo(() => getLevelInfo(stats.xp), [stats.xp]);
@@ -731,6 +777,131 @@ export default function App() {
     }
     return `Use all 4 cards (${usedCount}/4 used).`;
   }, [isPlaying, tokens.length, syntaxCheck, usedCount, activeTarget]);
+
+  const handleSendFriendRequest = async (e) => {
+    e.preventDefault();
+    const q = friendQuery.trim();
+    if (!q) return;
+    setFriendMsg(null);
+    try {
+      const res = await fetch('/api/friends/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q })
+      });
+      const data = await res.json();
+      if (!data?.ok) {
+        setFriendMsg({ ok: false, text: data?.error || 'Could not send request' });
+        return;
+      }
+      setFriendsState(data);
+      setFriendQuery('');
+      setFriendMsg({
+        ok: true,
+        text: data.autoAccepted
+          ? 'Friend added!'
+          : `Friend request sent to ${data.targetName}!`
+      });
+    } catch {
+      setFriendMsg({ ok: false, text: 'Network error sending friend request' });
+    }
+  };
+
+  const handleRespondFriend = async (fromSub, accept) => {
+    try {
+      const res = await fetch('/api/friends/respond', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fromSub, accept })
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        setFriendsState(data);
+      }
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  const handleRemoveFriend = async (friendSub) => {
+    try {
+      const res = await fetch(`/api/friends/${encodeURIComponent(friendSub)}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data?.ok) {
+        setFriendsState(data);
+      }
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  const handleJoinTargetRoom = (code) => {
+    if (!socketRef.current || !code) return;
+    const nick =
+      (me?.nickname || createNickname || joinNickname || googleUser?.name || '').trim() ||
+      'Player';
+    setBusyAction(true);
+    setLobbyError('');
+    socketRef.current.emit(
+      'join_room',
+      { roomCode: code, nickname: nick },
+      (res) => {
+        setBusyAction(false);
+        if (!res?.ok) {
+          setLobbyError(res?.error || `Could not join room ${code}`);
+          return;
+        }
+        saveSession({
+          roomCode: res.roomCode,
+          playerToken: res.playerToken,
+          nickname: nick
+        });
+        const now = Date.now();
+        setNowMs(now);
+        setPlayerId(res.playerId);
+        setRoom(res.state);
+        setClockOffsetMs(res.state.serverTime - now);
+        setIncomingInvite(null);
+        setShowFriends(false);
+      }
+    );
+  };
+
+  const handleInviteFriend = (toSub) => {
+    if (!socketRef.current || !room?.roomCode) return;
+    socketRef.current.emit(
+      'invite_friend',
+      { toSub, roomCode: room.roomCode },
+      (res) => {
+        if (res?.ok) {
+          setInvitedSubMap((prev) => ({ ...prev, [toSub]: 'sent' }));
+          window.setTimeout(() => {
+            setInvitedSubMap((prev) => {
+              const copy = { ...prev };
+              delete copy[toSub];
+              return copy;
+            });
+          }, 2500);
+        } else {
+          setFriendMsg({ ok: false, text: res?.error || 'Could not invite friend' });
+        }
+      }
+    );
+  };
+
+  const handleCopyFriendCode = async () => {
+    const code = friendsState?.friendCode || googleUser?.friendCode;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedFriendCode(true);
+      window.setTimeout(() => setCopiedFriendCode(false), 2000);
+    } catch {
+      // Ignore clipboard fallback
+    }
+  };
 
   const handleCreateRoom = (e) => {
     e.preventDefault();
@@ -1449,6 +1620,25 @@ export default function App() {
             >
               🏅 {stats.unlockedAchievements.length}/{googleConfig.achievements.length} Achievements
             </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              data-testid="toggle-friends-btn"
+              onClick={() => setShowFriends((v) => !v)}
+            >
+              👥 Friends
+              {friendsState?.incomingRequests?.length > 0 && (
+                <span className="pill pill-host">
+                  {friendsState.incomingRequests.length}
+                </span>
+              )}
+              {!friendsState?.incomingRequests?.length &&
+                friendsState?.friends?.some((f) => f.online) && (
+                  <span className="pill pill-you">
+                    {friendsState.friends.filter((f) => f.online).length} on
+                  </span>
+                )}
+            </button>
 
             {googleUser ? (
               <div className="google-user-chip" data-testid="google-user-chip">
@@ -1483,6 +1673,228 @@ export default function App() {
             )}
           </div>
         </section>
+
+        {incomingInvite && (
+          <div
+            className="alert alert-info invite-toast"
+            role="alert"
+            data-testid="incoming-room-invite"
+          >
+            <div className="invite-toast-text">
+              <strong>{incomingInvite.fromName}</strong> invited you to Room{' '}
+              <code>{incomingInvite.roomCode}</code> ({incomingInvite.playerCount}/
+              {incomingInvite.maxPlayers} players)
+            </div>
+            <div className="lobby-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                data-testid="accept-room-invite-btn"
+                onClick={() => handleJoinTargetRoom(incomingInvite.roomCode)}
+              >
+                Join {incomingInvite.roomCode}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                data-testid="dismiss-room-invite-btn"
+                onClick={() => setIncomingInvite(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showFriends && (
+          <section
+            className="panel form-stack"
+            aria-label="Friends and invites"
+            data-testid="friends-panel"
+          >
+            <div className="lobby-header">
+              <h3>Friends</h3>
+              {googleUser && (friendsState?.friendCode || googleUser.friendCode) && (
+                <div className="friend-code-row">
+                  <span className="helper-note">Your Friend Code:</span>
+                  <code className="friend-code-pill" data-testid="my-friend-code">
+                    {friendsState?.friendCode || googleUser.friendCode}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    data-testid="copy-friend-code-btn"
+                    onClick={handleCopyFriendCode}
+                  >
+                    {copiedFriendCode ? 'Copied!' : 'Copy'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!googleUser ? (
+              <div className="alert alert-info" data-testid="friends-signin-prompt">
+                Sign in with Google above to get your Friend Code, add friends,
+                see when they&apos;re online, and join or invite them in one click.
+              </div>
+            ) : (
+              <>
+                <form className="friend-add-form" onSubmit={handleSendFriendRequest}>
+                  <input
+                    className="text-input"
+                    data-testid="friend-query-input"
+                    type="text"
+                    placeholder="Enter friend's code (e.g. AB12CD) or email"
+                    value={friendQuery}
+                    onChange={(e) => setFriendQuery(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-small"
+                    data-testid="send-friend-req-btn"
+                    disabled={!friendQuery.trim()}
+                  >
+                    Add Friend
+                  </button>
+                </form>
+
+                {friendMsg && (
+                  <div
+                    className={`alert ${friendMsg.ok ? 'alert-success' : 'alert-error'}`}
+                    data-testid="friend-msg"
+                  >
+                    {friendMsg.text}
+                  </div>
+                )}
+
+                {friendsState?.incomingRequests?.length > 0 && (
+                  <div className="form-stack">
+                    <div className="helper-note">
+                      Incoming Friend Requests ({friendsState.incomingRequests.length})
+                    </div>
+                    <ul className="player-list" data-testid="incoming-friend-requests">
+                      {friendsState.incomingRequests.map((req) => (
+                        <li key={req.fromSub} className="player-row">
+                          <span className="player-name">
+                            {req.fromPicture && (
+                              <img
+                                src={req.fromPicture}
+                                alt={req.fromName}
+                                className="google-avatar"
+                                referrerPolicy="no-referrer"
+                              />
+                            )}
+                            <span>{req.fromName}</span>
+                          </span>
+                          <div className="lobby-actions">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-small"
+                              data-testid={`accept-friend-${req.fromSub}`}
+                              onClick={() => handleRespondFriend(req.fromSub, true)}
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-small"
+                              onClick={() => handleRespondFriend(req.fromSub, false)}
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div>
+                  <div className="helper-note" style={{ marginBottom: 6 }}>
+                    Your Friends ({friendsState?.friends?.length ?? 0})
+                  </div>
+                  {!friendsState?.friends?.length ? (
+                    <p className="helper-note">
+                      No friends yet. Share your Friend Code or enter a friend&apos;s
+                      code/email above!
+                    </p>
+                  ) : (
+                    <ul className="player-list" data-testid="friends-list">
+                      {friendsState.friends.map((f) => {
+                        const canJoinFriend =
+                          f.activeRoom && f.activeRoom.roomCode !== room?.roomCode;
+                        const canInviteFriend = Boolean(
+                          room?.roomCode &&
+                            f.online &&
+                            f.activeRoom?.roomCode !== room.roomCode
+                        );
+                        return (
+                          <li key={f.sub} className="player-row">
+                            <span className="player-name">
+                              {f.picture && (
+                                <img
+                                  src={f.picture}
+                                  alt={f.name}
+                                  className="google-avatar"
+                                  referrerPolicy="no-referrer"
+                                />
+                              )}
+                              <span>{f.name}</span>
+                              <span className="pill pill-host">Lv.{f.level}</span>
+                              <span
+                                className={`pill ${f.online ? 'pill-you' : 'pill-offline'}`}
+                              >
+                                {f.online ? 'Online' : 'Offline'}
+                              </span>
+                              {f.activeRoom && (
+                                <span className="helper-note">
+                                  Room {f.activeRoom.roomCode} ({f.activeRoom.playerCount}/
+                                  {f.activeRoom.maxPlayers})
+                                </span>
+                              )}
+                            </span>
+                            <div className="lobby-actions">
+                              {canJoinFriend && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-small"
+                                  data-testid={`join-friend-${f.sub}`}
+                                  onClick={() =>
+                                    handleJoinTargetRoom(f.activeRoom.roomCode)
+                                  }
+                                >
+                                  Join
+                                </button>
+                              )}
+                              {canInviteFriend && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-small"
+                                  data-testid={`invite-friend-${f.sub}`}
+                                  onClick={() => handleInviteFriend(f.sub)}
+                                >
+                                  {invitedSubMap[f.sub] ? 'Invited!' : 'Invite'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-small"
+                                title="Remove friend"
+                                onClick={() => handleRemoveFriend(f.sub)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
 
         {showAchievements && (
           <section
