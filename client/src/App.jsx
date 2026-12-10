@@ -2,9 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { io } from 'socket.io-client';
 import {
   DEFAULT_ACHIEVEMENTS,
+  DIFFICULTY_KEYS,
+  TABLE_THEMES,
   applyMatchComplete,
   applyRoundWin,
+  applyWrongAttempt,
   getLevelInfo,
+  isThemeUnlocked,
   loadLocalStats,
   mergeStats,
   saveLocalStats
@@ -12,11 +16,27 @@ import {
 
 const SESSION_KEY = '24rush.session.v1';
 const THEME_KEY = '24rush.theme.v1';
+const REACTION_EMOJIS = ['👏', '🤯', '🔥', '😅'];
+const TIME_OPTIONS = [
+  { label: '30s', value: 30000 },
+  { label: '60s', value: 60000 },
+  { label: '90s', value: 90000 },
+  { label: '120s', value: 120000 },
+  { label: 'No Limit', value: null }
+];
+const DIFFICULTY_OPTIONS = [
+  { label: 'All', value: 'all' },
+  { label: 'Easy', value: 'easy' },
+  { label: 'Medium', value: 'medium' },
+  { label: 'Hard', value: 'hard' },
+  { label: 'Expert', value: 'expert' }
+];
+const TARGET_PRESETS = [24, 12, 36];
 
 function loadSavedTheme() {
   try {
     const saved = window.localStorage.getItem(THEME_KEY);
-    return saved === 'felt' || saved === 'paper' ? saved : 'paper';
+    return TABLE_THEMES.some((t) => t.id === saved) ? saved : 'paper';
   } catch {
     return 'paper';
   }
@@ -75,9 +95,12 @@ function formatTokens(tokens) {
   return out;
 }
 
-function validateExpressionTokens(tokens) {
+function validateExpressionTokens(tokens, targetNumber = 24) {
   if (tokens.length === 0) {
-    return { valid: false, hint: 'Tap cards and operators to build 24.' };
+    return {
+      valid: false,
+      hint: `Tap cards and operators to build ${targetNumber}.`
+    };
   }
 
   let expectingOperand = true;
@@ -145,6 +168,119 @@ function validateExpressionTokens(tokens) {
   return { valid: true, hint: '' };
 }
 
+function clampTargetNumber(val) {
+  const n = Math.floor(Number(val));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  if (n > 100) return 100;
+  return n;
+}
+
+function mapKeyToCardValue(key) {
+  if (key === '0') return 10;
+  if (key >= '1' && key <= '9') return Number(key);
+  const lower = key.toLowerCase();
+  if (lower === 'a') return 1;
+  if (lower === 'j') return 11;
+  if (lower === 'q') return 12;
+  if (lower === 'k') return 13;
+  return null;
+}
+
+function TargetModeSelector({
+  targetMode,
+  targetNumber,
+  onChange,
+  disabled = false,
+  testIdPrefix = 'target'
+}) {
+  const isCustom =
+    targetMode === 'fixed' && !TARGET_PRESETS.includes(Number(targetNumber));
+
+  return (
+    <div className="target-selector">
+      <div
+        className="time-options"
+        role="group"
+        aria-label="Target number mode"
+        data-testid={`${testIdPrefix}-options`}
+      >
+        {TARGET_PRESETS.map((num) => (
+          <button
+            key={num}
+            type="button"
+            disabled={disabled}
+            className={`time-chip ${
+              targetMode === 'fixed' && Number(targetNumber) === num ? 'active' : ''
+            }`}
+            data-testid={`${testIdPrefix}-${num}`}
+            onClick={() => onChange({ targetMode: 'fixed', targetNumber: num })}
+          >
+            {num === 24 ? '24 (Classic)' : String(num)}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={disabled}
+          className={`time-chip ${isCustom ? 'active' : ''}`}
+          data-testid={`${testIdPrefix}-custom`}
+          onClick={() =>
+            onChange({
+              targetMode: 'fixed',
+              targetNumber: isCustom ? clampTargetNumber(targetNumber) : 18
+            })
+          }
+        >
+          Custom
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          className={`time-chip ${targetMode === 'random' ? 'active' : ''}`}
+          data-testid={`${testIdPrefix}-random`}
+          onClick={() =>
+            onChange({ targetMode: 'random', targetNumber: targetNumber || 24 })
+          }
+        >
+          Random
+        </button>
+      </div>
+      {isCustom && (
+        <div className="custom-target-row">
+          <label className="helper-note" htmlFor={`${testIdPrefix}-custom-input`}>
+            Custom target (1–100):
+          </label>
+          <input
+            id={`${testIdPrefix}-custom-input`}
+            type="number"
+            min={1}
+            max={100}
+            disabled={disabled}
+            className="text-input custom-target-input"
+            data-testid={`${testIdPrefix}-custom-input`}
+            value={targetNumber}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                onChange({ targetMode: 'fixed', targetNumber: '' });
+                return;
+              }
+              onChange({
+                targetMode: 'fixed',
+                targetNumber: clampTargetNumber(raw)
+              });
+            }}
+            onBlur={() => {
+              if (!targetNumber || targetNumber < 1) {
+                onChange({ targetMode: 'fixed', targetNumber: 24 });
+              }
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState(() => loadSavedTheme());
   const [inviteCode, setInviteCode] = useState(() => getRoomCodeFromUrl());
@@ -160,12 +296,40 @@ export default function App() {
   const [createNickname, setCreateNickname] = useState('');
   const [roundDurationMs, setRoundDurationMs] = useState(60000);
   const [difficulty, setDifficulty] = useState('all');
+  const [targetMode, setTargetMode] = useState('fixed');
+  const [targetNumber, setTargetNumber] = useState(24);
   const [joinNickname, setJoinNickname] = useState('');
   const [joinRoomCode, setJoinRoomCode] = useState(() => getRoomCodeFromUrl());
   const [inviteStatus, setInviteStatus] = useState(null);
   const [lobbyError, setLobbyError] = useState('');
   const [busyAction, setBusyAction] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Rematch settings (host-editable on match_over)
+  const [rematchDifficulty, setRematchDifficulty] = useState('all');
+  const [rematchDurationMs, setRematchDurationMs] = useState(60000);
+  const [rematchTargetMode, setRematchTargetMode] = useState('fixed');
+  const [rematchTargetNumber, setRematchTargetNumber] = useState(24);
+
+  // Reactions
+  const [reactions, setReactions] = useState([]);
+
+  // Leaderboard & Daily Challenge modals
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [leaderboardTab, setLeaderboardTab] = useState('xp');
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardData, setLeaderboardData] = useState(null);
+  const [leaderboardError, setLeaderboardError] = useState('');
+
+  const [dailyOpen, setDailyOpen] = useState(false);
+  const [dailyLoading, setDailyLoading] = useState(false);
+  const [dailyError, setDailyError] = useState('');
+  const [dailyData, setDailyData] = useState(null);
+  const [dailyTokens, setDailyTokens] = useState([]);
+  const [dailyCursorIndex, setDailyCursorIndex] = useState(0);
+  const [dailyFeedback, setDailyFeedback] = useState(null);
+  const [dailySubmitting, setDailySubmitting] = useState(false);
+  const [dailyStartedAt, setDailyStartedAt] = useState(null);
 
   // Profile, Google Sign-In, Levels & Achievements
   const [stats, setStats] = useState(() => loadLocalStats());
@@ -366,6 +530,18 @@ export default function App() {
       }
     });
 
+    socket.on('room_reaction', (reaction) => {
+      if (!reaction) return;
+      const item = {
+        ...reaction,
+        id: reaction.id || `${Date.now()}-${Math.random()}`
+      };
+      setReactions((prev) => [...prev.slice(-4), item]);
+      window.setTimeout(() => {
+        setReactions((prev) => prev.filter((r) => r.id !== item.id));
+      }, 3200);
+    });
+
     return () => {
       socket.disconnect();
       socketRef.current = null;
@@ -408,6 +584,14 @@ export default function App() {
         setPrivateFeedback(null);
         setSubmitting(false);
       }
+      if (room?.phase === 'match_over') {
+        setRematchDifficulty(room.difficulty || 'all');
+        setRematchDurationMs(
+          room.roundDurationMs === undefined ? 60000 : room.roundDurationMs
+        );
+        setRematchTargetMode(room.targetMode || 'fixed');
+        setRematchTargetNumber(room.targetNumber || 24);
+      }
       lastRoundKeyRef.current = key;
     }
   }, [room]);
@@ -428,11 +612,15 @@ export default function App() {
       if (processedOutcomeRef.current !== key) {
         processedOutcomeRef.current = key;
         matchRoundWinsRef.current += 1;
+        const roundDiff =
+          room.roundResult.difficulty ||
+          room.currentRound?.difficulty ||
+          room.difficulty;
         setStats((prev) => {
           const { nextStats, newlyUnlocked, xpGained } = applyRoundWin(prev, {
             solveTimeMs: room.roundResult.solveTimeMs,
             expression: room.roundResult.winningExpression,
-            difficulty: room.difficulty,
+            difficulty: roundDiff,
             matchRoundWins: matchRoundWinsRef.current
           });
           saveLocalStats(nextStats);
@@ -490,6 +678,7 @@ export default function App() {
   };
 
   const levelInfo = useMemo(() => getLevelInfo(stats.xp), [stats.xp]);
+  const effectiveTheme = isThemeUnlocked(theme, levelInfo.level) ? theme : 'paper';
 
   const me = useMemo(
     () => room?.players?.find((p) => p.id === playerId) ?? null,
@@ -503,8 +692,13 @@ export default function App() {
 
   // Derived expression builder rules
   const isPlaying = room?.phase === 'playing';
+  const activeTarget =
+    room?.currentRound?.targetNumber ?? room?.targetNumber ?? 24;
   const safeCursorIndex = Math.max(0, Math.min(cursorIndex, tokens.length));
-  const syntaxCheck = useMemo(() => validateExpressionTokens(tokens), [tokens]);
+  const syntaxCheck = useMemo(
+    () => validateExpressionTokens(tokens, activeTarget),
+    [tokens, activeTarget]
+  );
   const usedCardIds = useMemo(() => {
     const set = new Set();
     for (const tok of tokens) {
@@ -527,7 +721,7 @@ export default function App() {
   const builderHint = useMemo(() => {
     if (!isPlaying) return '';
     if (tokens.length === 0) {
-      return 'Tap cards and operators to build 24, or click inside the box to edit.';
+      return `Tap cards and operators to build ${activeTarget}, or click inside the box to edit.`;
     }
     if (!syntaxCheck.valid) {
       return syntaxCheck.hint;
@@ -536,7 +730,7 @@ export default function App() {
       return 'All 4 cards used — tap Submit to check your answer.';
     }
     return `Use all 4 cards (${usedCount}/4 used).`;
-  }, [isPlaying, tokens.length, syntaxCheck, usedCount]);
+  }, [isPlaying, tokens.length, syntaxCheck, usedCount, activeTarget]);
 
   const handleCreateRoom = (e) => {
     e.preventDefault();
@@ -545,7 +739,13 @@ export default function App() {
     setLobbyError('');
     socketRef.current.emit(
       'create_room',
-      { nickname: createNickname.trim(), roundDurationMs, difficulty },
+      {
+        nickname: createNickname.trim(),
+        roundDurationMs,
+        difficulty,
+        targetMode,
+        targetNumber: clampTargetNumber(targetNumber)
+      },
       (res) => {
         setBusyAction(false);
         if (!res?.ok) {
@@ -564,6 +764,27 @@ export default function App() {
         setClockOffsetMs(res.state.serverTime - now);
       }
     );
+  };
+
+  const handleUpdateRoomSettings = (patch) => {
+    if (!socketRef.current || !isHost || !room) return;
+    setLobbyError('');
+    const nextSettings = {
+      difficulty: patch.difficulty ?? room.difficulty ?? 'all',
+      roundDurationMs:
+        patch.roundDurationMs !== undefined
+          ? patch.roundDurationMs
+          : room.roundDurationMs,
+      targetMode: patch.targetMode ?? room.targetMode ?? 'fixed',
+      targetNumber: clampTargetNumber(
+        patch.targetNumber ?? room.targetNumber ?? 24
+      )
+    };
+    socketRef.current.emit('update_room_settings', nextSettings, (res) => {
+      if (res && !res.ok) {
+        setLobbyError(res.error || 'Could not update room settings');
+      }
+    });
   };
 
   const handleJoinRoom = (e) => {
@@ -634,12 +855,212 @@ export default function App() {
   const handlePlayAgain = () => {
     if (!socketRef.current || !isHost) return;
     setLobbyError('');
-    socketRef.current.emit('play_again', {}, (res) => {
-      if (!res?.ok) {
-        setLobbyError(res?.error || 'Could not start rematch');
+    socketRef.current.emit(
+      'play_again',
+      {
+        difficulty: rematchDifficulty,
+        roundDurationMs: rematchDurationMs,
+        targetMode: rematchTargetMode,
+        targetNumber: clampTargetNumber(rematchTargetNumber)
+      },
+      (res) => {
+        if (!res?.ok) {
+          setLobbyError(res?.error || 'Could not start rematch');
+        }
+      }
+    );
+  };
+
+  const handleVoteSkip = () => {
+    if (!socketRef.current || !isPlaying || me?.votedSkip) return;
+    socketRef.current.emit('vote_skip', {}, (res) => {
+      if (res && !res.ok) {
+        setPrivateFeedback(res.error || 'Could not vote to skip');
       }
     });
   };
+
+  const handleSendReaction = (emoji) => {
+    if (!socketRef.current || !room) return;
+    socketRef.current.emit('send_reaction', { emoji });
+  };
+
+  const fetchLeaderboard = useCallback(() => {
+    setLeaderboardLoading(true);
+    setLeaderboardError('');
+    fetch('/api/leaderboard')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.ok === false) {
+          setLeaderboardError(data.error || 'Failed to load leaderboard');
+        } else {
+          setLeaderboardData(data);
+        }
+      })
+      .catch(() => {
+        setLeaderboardError('Could not load leaderboard.');
+      })
+      .finally(() => setLeaderboardLoading(false));
+  }, []);
+
+  const handleOpenLeaderboard = () => {
+    setLeaderboardOpen(true);
+    setDailyOpen(false);
+    fetchLeaderboard();
+  };
+
+  const fetchDailyChallenge = useCallback(() => {
+    setDailyLoading(true);
+    setDailyError('');
+    setDailyFeedback(null);
+    fetch('/api/daily')
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data || data.ok === false) {
+          setDailyError(data?.error || 'Failed to load daily challenge.');
+        } else {
+          setDailyData(data);
+          setDailyTokens([]);
+          setDailyCursorIndex(0);
+          setDailyStartedAt(Date.now());
+        }
+      })
+      .catch(() => {
+        setDailyError('Could not load daily challenge.');
+      })
+      .finally(() => setDailyLoading(false));
+  }, []);
+
+  const handleOpenDaily = () => {
+    setDailyOpen(true);
+    setLeaderboardOpen(false);
+    fetchDailyChallenge();
+  };
+
+  const dailyUsedCardIds = useMemo(() => {
+    const set = new Set();
+    for (const tok of dailyTokens) {
+      if (tok.type === 'card') set.add(tok.cardId);
+    }
+    return set;
+  }, [dailyTokens]);
+
+  const dailyTarget = dailyData?.targetNumber ?? 24;
+  const dailySyntaxCheck = useMemo(
+    () => validateExpressionTokens(dailyTokens, dailyTarget),
+    [dailyTokens, dailyTarget]
+  );
+  const dailyCanPlay = Boolean(
+    dailyOpen && dailyData && !dailyData.alreadySolved && !dailyLoading
+  );
+  const dailyCanSubmit =
+    dailyCanPlay &&
+    !dailySubmitting &&
+    dailyUsedCardIds.size === 4 &&
+    dailySyntaxCheck.valid;
+
+  const insertDailyToken = useCallback(
+    (newToken) => {
+      setDailyFeedback(null);
+      setDailyTokens((prev) => {
+        const idx = Math.max(0, Math.min(dailyCursorIndex, prev.length));
+        return [...prev.slice(0, idx), newToken, ...prev.slice(idx)];
+      });
+      setDailyCursorIndex((prev) => prev + 1);
+    },
+    [dailyCursorIndex]
+  );
+
+  const handleDailyTapCard = useCallback(
+    (card) => {
+      if (!dailyCanPlay || dailyUsedCardIds.has(card.id)) return;
+      insertDailyToken({
+        type: 'card',
+        cardId: card.id,
+        label: `${card.rank}${card.symbol}`,
+        numericValue: card.value
+      });
+    },
+    [dailyCanPlay, dailyUsedCardIds, insertDailyToken]
+  );
+
+  const handleDailyUndo = useCallback(() => {
+    if (!dailyCanPlay || dailyCursorIndex <= 0) return;
+    setDailyFeedback(null);
+    setDailyTokens((prev) => {
+      const idx = Math.max(0, Math.min(dailyCursorIndex, prev.length));
+      if (idx === 0) return prev;
+      return [...prev.slice(0, idx - 1), ...prev.slice(idx)];
+    });
+    setDailyCursorIndex((prev) => Math.max(0, prev - 1));
+  }, [dailyCanPlay, dailyCursorIndex]);
+
+  const handleDailyClear = useCallback(() => {
+    if (!dailyCanPlay || dailyTokens.length === 0) return;
+    setDailyFeedback(null);
+    setDailyTokens([]);
+    setDailyCursorIndex(0);
+  }, [dailyCanPlay, dailyTokens.length]);
+
+  const handleDailySubmit = useCallback(() => {
+    if (!dailyCanSubmit) return;
+    const expression = formatTokens(dailyTokens);
+    const usedCardIdsList = dailyTokens
+      .filter((t) => t.type === 'card')
+      .map((t) => t.cardId);
+    const solveTimeMs = dailyStartedAt ? Math.max(100, Date.now() - dailyStartedAt) : undefined;
+
+    setDailySubmitting(true);
+    setDailyFeedback(null);
+    fetch('/api/daily/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        expression,
+        usedCardIds: usedCardIdsList,
+        solveTimeMs,
+        nickname: googleUser?.name || createNickname || joinNickname || 'Guest'
+      })
+    })
+      .then((r) => r.json())
+      .then((res) => {
+        if (!res?.ok || res?.valid === false) {
+          setDailyFeedback(res?.error || 'Incorrect expression.');
+          setStats((prev) => {
+            const nextStats = applyWrongAttempt(prev, {
+              difficulty: dailyData?.difficulty
+            });
+            saveLocalStats(nextStats);
+            syncProfileIfSignedIn(nextStats);
+            return nextStats;
+          });
+          return;
+        }
+        setDailyData((prev) => ({
+          ...prev,
+          alreadySolved: true,
+          solution: res.solution || expression,
+          sampleSolution: res.sampleSolution,
+          alternateSolution: res.alternateSolution,
+          solutionCount: res.solutionCount,
+          solveTimeMs: res.solveTimeMs ?? solveTimeMs,
+          leaderboard: res.leaderboard ?? prev?.leaderboard
+        }));
+      })
+      .catch(() => {
+        setDailyFeedback('Could not submit daily solution.');
+      })
+      .finally(() => setDailySubmitting(false));
+  }, [
+    dailyCanSubmit,
+    dailyTokens,
+    dailyStartedAt,
+    dailyData?.difficulty,
+    googleUser?.name,
+    createNickname,
+    joinNickname,
+    syncProfileIfSignedIn
+  ]);
 
   const handleLeaveRoom = () => {
     if (!socketRef.current) return;
@@ -744,64 +1165,130 @@ export default function App() {
         setSubmitting(false);
         if (!res?.ok) {
           setPrivateFeedback(res?.error || 'Incorrect expression');
+          const roundDiff =
+            room?.currentRound?.difficulty || room?.difficulty;
+          setStats((prev) => {
+            const nextStats = applyWrongAttempt(prev, {
+              difficulty: roundDiff
+            });
+            saveLocalStats(nextStats);
+            syncProfileIfSignedIn(nextStats);
+            return nextStats;
+          });
         }
       }
     );
-  }, [canSubmit, tokens]);
+  }, [canSubmit, tokens, room, syncProfileIfSignedIn]);
 
-  // Optional keyboard shortcuts when playing
+  // Full keyboard shortcuts during gameplay (and Daily Challenge)
   useEffect(() => {
-    if (!isPlaying) return undefined;
+    const activeDaily = dailyCanPlay;
+    const activeGame = isPlaying && !dailyOpen && !leaderboardOpen;
+    if (!activeDaily && !activeGame) return undefined;
+
     const onKeyDown = (e) => {
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
       ) {
         return;
       }
+
+      const cardVal = mapKeyToCardValue(e.key);
+      if (cardVal !== null) {
+        const cards = activeDaily
+          ? dailyData?.cards || []
+          : room?.currentRound?.cards || [];
+        const usedSet = activeDaily ? dailyUsedCardIds : usedCardIds;
+        const match = cards.find((c) => c.value === cardVal && !usedSet.has(c.id));
+        if (match) {
+          e.preventDefault();
+          if (activeDaily) {
+            handleDailyTapCard(match);
+          } else {
+            handleTapCard(match);
+          }
+        }
+        return;
+      }
+
       if (e.key === '+' || e.key === '-' || e.key === '*' || e.key === '/') {
         e.preventDefault();
-        handleTapOp(e.key);
+        if (activeDaily) {
+          insertDailyToken({ type: 'op', value: e.key });
+        } else {
+          handleTapOp(e.key);
+        }
       } else if (e.key === '(' || e.key === ')') {
         e.preventDefault();
-        handleTapParen(e.key);
+        if (activeDaily) {
+          insertDailyToken({ type: 'paren', value: e.key });
+        } else {
+          handleTapParen(e.key);
+        }
       } else if (e.key === 'Backspace') {
         e.preventDefault();
-        handleUndo();
-      } else if (e.key === 'Delete') {
+        if (activeDaily) {
+          handleDailyUndo();
+        } else {
+          handleUndo();
+        }
+      } else if (e.key === 'Delete' && !activeDaily) {
         e.preventDefault();
         handleDeleteForward();
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' && !activeDaily) {
         e.preventDefault();
         setCursorIndex((prev) => Math.max(0, Math.min(prev, tokens.length) - 1));
-      } else if (e.key === 'ArrowRight') {
+      } else if (e.key === 'ArrowRight' && !activeDaily) {
         e.preventDefault();
         setCursorIndex((prev) => Math.min(tokens.length, prev + 1));
-      } else if (e.key === 'Home') {
+      } else if (e.key === 'Home' && !activeDaily) {
         e.preventDefault();
         setCursorIndex(0);
-      } else if (e.key === 'End') {
+      } else if (e.key === 'End' && !activeDaily) {
         e.preventDefault();
         setCursorIndex(tokens.length);
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        handleClear();
+        if (activeDaily) {
+          handleDailyClear();
+        } else {
+          handleClear();
+        }
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        handleSubmit();
+        if (activeDaily) {
+          handleDailySubmit();
+        } else {
+          handleSubmit();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     isPlaying,
+    dailyOpen,
+    dailyCanPlay,
+    leaderboardOpen,
+    dailyData?.cards,
+    dailyUsedCardIds,
+    room?.currentRound?.cards,
+    usedCardIds,
     tokens.length,
+    handleTapCard,
     handleTapOp,
     handleTapParen,
     handleUndo,
     handleDeleteForward,
     handleClear,
-    handleSubmit
+    handleSubmit,
+    handleDailyTapCard,
+    insertDailyToken,
+    handleDailyUndo,
+    handleDailyClear,
+    handleDailySubmit
   ]);
 
   const serverNow = nowMs + clockOffsetMs;
@@ -835,8 +1322,40 @@ export default function App() {
     }
   };
 
+  const totalSubmissions = stats.totalSubmissions ?? 0;
+  const validSubmissions = stats.validSubmissions ?? 0;
+  const accuracyPct =
+    totalSubmissions > 0
+      ? Math.round((validSubmissions / totalSubmissions) * 100)
+      : 0;
+  const avgSolveSec =
+    validSubmissions > 0 && (stats.totalSolveMs ?? 0) > 0
+      ? (stats.totalSolveMs / validSubmissions / 1000).toFixed(1)
+      : null;
+
+  const leaderboardList = useMemo(() => {
+    if (!leaderboardData) return [];
+    if (Array.isArray(leaderboardData)) return leaderboardData;
+    if (leaderboardTab === 'xp') {
+      return (
+        leaderboardData.xp ||
+        leaderboardData.globalXp ||
+        leaderboardData.byXp ||
+        leaderboardData.leaderboard ||
+        []
+      );
+    }
+    if (leaderboardTab === 'fastest') {
+      return leaderboardData.fastest || leaderboardData.byFastest || [];
+    }
+    if (leaderboardTab === 'winRate') {
+      return leaderboardData.winRate || leaderboardData.byWinRate || [];
+    }
+    return leaderboardData.daily || leaderboardData.dailyLeaderboard || [];
+  }, [leaderboardData, leaderboardTab]);
+
   return (
-    <div className="app-shell" data-theme={theme}>
+    <div className="app-shell" data-theme={effectiveTheme}>
       <div className="container">
         <header className="brand-header">
           <div className="brand-left">
@@ -857,22 +1376,31 @@ export default function App() {
             aria-label="Choose table theme"
             data-testid="theme-switcher"
           >
-            <button
-              type="button"
-              className={`theme-btn ${theme === 'paper' ? 'active' : ''}`}
-              data-testid="theme-paper-btn"
-              onClick={() => handleThemeChange('paper')}
-            >
-              Paper Studio
-            </button>
-            <button
-              type="button"
-              className={`theme-btn ${theme === 'felt' ? 'active' : ''}`}
-              data-testid="theme-felt-btn"
-              onClick={() => handleThemeChange('felt')}
-            >
-              Green Felt
-            </button>
+            {TABLE_THEMES.map((t) => {
+              const unlocked = isThemeUnlocked(t.id, levelInfo.level);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  disabled={!unlocked}
+                  className={`theme-btn ${effectiveTheme === t.id ? 'active' : ''} ${
+                    !unlocked ? 'locked' : ''
+                  }`}
+                  data-testid={`theme-${t.id}-btn`}
+                  title={
+                    unlocked
+                      ? t.label
+                      : `Unlocks at Level ${t.unlockLevel}`
+                  }
+                  onClick={() => unlocked && handleThemeChange(t.id)}
+                >
+                  {t.label}
+                  {!unlocked && (
+                    <span className="theme-lock"> 🔒 Lv.{t.unlockLevel}</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </header>
 
@@ -897,6 +1425,22 @@ export default function App() {
           </div>
 
           <div className="profile-right">
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              data-testid="open-daily-btn"
+              onClick={handleOpenDaily}
+            >
+              📅 Daily Challenge
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              data-testid="open-leaderboard-btn"
+              onClick={handleOpenLeaderboard}
+            >
+              🏆 Leaderboard
+            </button>
             <button
               type="button"
               className="btn btn-secondary btn-small"
@@ -956,6 +1500,58 @@ export default function App() {
                   : ''}
               </span>
             </div>
+
+            <div className="stats-summary-grid" data-testid="stats-breakdown">
+              <div className="stat-box">
+                <div className="stat-box-label">Accuracy</div>
+                <div className="stat-box-value" data-testid="stat-accuracy">
+                  {totalSubmissions > 0 ? `${accuracyPct}%` : '—'}
+                </div>
+                <div className="helper-note">
+                  {validSubmissions}/{totalSubmissions} valid
+                </div>
+              </div>
+              <div className="stat-box">
+                <div className="stat-box-label">Avg Solve Time</div>
+                <div className="stat-box-value" data-testid="stat-avg-solve">
+                  {avgSolveSec ? `${avgSolveSec}s` : '—'}
+                </div>
+                <div className="helper-note">
+                  Best: {stats.bestSolveMs ? `${(stats.bestSolveMs / 1000).toFixed(1)}s` : '—'}
+                </div>
+              </div>
+              {DIFFICULTY_KEYS.map((diffKey) => {
+                const entry = stats.difficultyStats?.[diffKey] || {
+                  solved: 0,
+                  attempts: 0
+                };
+                const rate =
+                  entry.attempts > 0
+                    ? Math.round((entry.solved / entry.attempts) * 100)
+                    : 0;
+                return (
+                  <div
+                    key={diffKey}
+                    className="stat-box"
+                    data-testid={`stat-diff-${diffKey}`}
+                  >
+                    <div
+                      className="stat-box-label"
+                      style={{ textTransform: 'capitalize' }}
+                    >
+                      {diffKey}
+                    </div>
+                    <div className="stat-box-value">
+                      {entry.attempts > 0 ? `${rate}%` : '—'}
+                    </div>
+                    <div className="helper-note">
+                      {entry.solved}/{entry.attempts} solved
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
             <div className="achievements-grid">
               {googleConfig.achievements.map((ach) => {
                 const unlocked = stats.unlockedAchievements.includes(ach.id);
@@ -974,6 +1570,290 @@ export default function App() {
                 );
               })}
             </div>
+          </section>
+        )}
+
+        {leaderboardOpen && (
+          <section
+            className="panel form-stack modal-panel"
+            aria-label="Global Leaderboard"
+            data-testid="leaderboard-panel"
+          >
+            <div className="lobby-header">
+              <h3>🏆 Leaderboard</h3>
+              <div className="lobby-actions">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={fetchLeaderboard}
+                  disabled={leaderboardLoading}
+                >
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  data-testid="close-leaderboard-btn"
+                  onClick={() => setLeaderboardOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            <div className="time-options" role="tablist" aria-label="Leaderboard categories">
+              {[
+                { id: 'xp', label: 'Global XP' },
+                { id: 'fastest', label: 'Fastest' },
+                { id: 'winRate', label: 'Win Rate' },
+                { id: 'daily', label: 'Daily Challenge' }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={leaderboardTab === tab.id}
+                  className={`time-chip ${leaderboardTab === tab.id ? 'active' : ''}`}
+                  data-testid={`leaderboard-tab-${tab.id}`}
+                  onClick={() => setLeaderboardTab(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {leaderboardLoading && (
+              <p className="helper-note">Loading leaderboard…</p>
+            )}
+            {leaderboardError && (
+              <div className="alert alert-error">{leaderboardError}</div>
+            )}
+            {!leaderboardLoading && !leaderboardError && (
+              leaderboardList.length === 0 ? (
+                <p className="helper-note">No entries yet. Play a round to claim the top spot!</p>
+              ) : (
+                <ul className="standings-list" data-testid="leaderboard-list">
+                  {leaderboardList.map((entry, idx) => (
+                    <li
+                      key={entry.id || entry.userId || `${entry.nickname || entry.name}-${idx}`}
+                      className={`standing-row ${idx === 0 ? 'winner' : ''}`}
+                    >
+                      <span className="player-name">
+                        <span>#{idx + 1}</span>
+                        <span>{entry.nickname || entry.name || 'Player'}</span>
+                        {entry.level && (
+                          <span className="pill pill-you">Lv.{entry.level}</span>
+                        )}
+                      </span>
+                      <strong>
+                        {leaderboardTab === 'xp' && `${entry.xp ?? entry.score ?? 0} XP`}
+                        {leaderboardTab === 'fastest' &&
+                          (entry.bestSolveMs != null
+                            ? `${(entry.bestSolveMs / 1000).toFixed(2)}s`
+                            : '—')}
+                        {leaderboardTab === 'winRate' &&
+                          `${entry.winRate != null ? Math.round(entry.winRate) : 0}%`}
+                        {leaderboardTab === 'daily' &&
+                          (entry.solveTimeMs != null
+                            ? `${(entry.solveTimeMs / 1000).toFixed(2)}s`
+                            : `${entry.score ?? 0} pts`)}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              )
+            )}
+          </section>
+        )}
+
+        {dailyOpen && (
+          <section
+            className="panel form-stack modal-panel"
+            aria-label="Daily Challenge"
+            data-testid="daily-challenge-panel"
+          >
+            <div className="lobby-header">
+              <div>
+                <h3>📅 Daily Challenge {dailyData?.dateKey ? `• ${dailyData.dateKey}` : ''}</h3>
+                {dailyData && (
+                  <span className="helper-note">
+                    Target: <strong>{dailyTarget}</strong> • Difficulty:{' '}
+                    <span style={{ textTransform: 'capitalize' }}>
+                      {dailyData.difficulty || 'medium'}
+                    </span>
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                data-testid="close-daily-btn"
+                onClick={() => setDailyOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+
+            {dailyLoading && <p className="helper-note">Loading today&apos;s puzzle…</p>}
+            {dailyError && <div className="alert alert-error">{dailyError}</div>}
+
+            {dailyData && !dailyLoading && (
+              <div className="felt-table">
+                <div className="target-banner" data-testid="daily-target-banner">
+                  Target: <strong>{dailyTarget}</strong>
+                </div>
+
+                <div className="cards-grid" data-testid="daily-cards-grid">
+                  {(dailyData.cards || []).map((card) => {
+                    const isUsed = dailyUsedCardIds.has(card.id);
+                    const disabled = !dailyCanPlay || isUsed;
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        className={`playing-card ${card.color} ${isUsed ? 'used' : ''}`}
+                        data-testid={`daily-card-${card.id}`}
+                        disabled={disabled}
+                        onClick={() => handleDailyTapCard(card)}
+                      >
+                        <div className="card-top-row">
+                          <span>{card.rank}</span>
+                          <span>{card.symbol}</span>
+                        </div>
+                        <div className="card-center">
+                          <span className="card-center-rank">{card.value}</span>
+                        </div>
+                        <div className="card-bottom-row">
+                          <span>{card.symbol}</span>
+                        </div>
+                        {isUsed && (
+                          <div className="used-stamp">
+                            <span>USED</span>
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {dailyData.alreadySolved ? (
+                  <div className="alert alert-success" data-testid="daily-solved-banner">
+                    <strong>Daily Challenge Solved!</strong>{' '}
+                    {dailyData.solution && (
+                      <span>
+                        Solution: <code>{dailyData.solution} = {dailyTarget}</code>
+                      </span>
+                    )}
+                    {typeof dailyData.solveTimeMs === 'number' && (
+                      <span> ({(dailyData.solveTimeMs / 1000).toFixed(2)}s)</span>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div className="expression-box" data-testid="daily-expression-display">
+                      {dailyTokens.length > 0 ? (
+                        <span className="expression-text">
+                          {formatTokens(dailyTokens)}
+                        </span>
+                      ) : (
+                        <span className="expression-placeholder">
+                          Tap cards and operators (or use keyboard) to build {dailyTarget}…
+                        </span>
+                      )}
+                    </div>
+
+                    {dailyFeedback && (
+                      <div className="alert alert-error" role="alert" data-testid="daily-feedback">
+                        {dailyFeedback}
+                      </div>
+                    )}
+
+                    <div className="keypad" aria-label="Daily challenge operators">
+                      {['+', '-', '*', '/'].map((op) => (
+                        <button
+                          key={op}
+                          type="button"
+                          className="key-btn"
+                          disabled={!dailyCanPlay}
+                          onClick={() => insertDailyToken({ type: 'op', value: op })}
+                        >
+                          {op === '*' ? '×' : op === '/' ? '÷' : op}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="key-btn"
+                        disabled={!dailyCanPlay}
+                        onClick={() => insertDailyToken({ type: 'paren', value: '(' })}
+                      >
+                        (
+                      </button>
+                      <button
+                        type="button"
+                        className="key-btn"
+                        disabled={!dailyCanPlay}
+                        onClick={() => insertDailyToken({ type: 'paren', value: ')' })}
+                      >
+                        )
+                      </button>
+                    </div>
+
+                    <div className="action-row">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={!dailyCanPlay || dailyCursorIndex <= 0}
+                        onClick={handleDailyUndo}
+                      >
+                        Undo
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={!dailyCanPlay || dailyTokens.length === 0}
+                        onClick={handleDailyClear}
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        data-testid="daily-submit-btn"
+                        disabled={!dailyCanSubmit}
+                        onClick={handleDailySubmit}
+                      >
+                        {dailySubmitting ? 'Checking…' : `Submit = ${dailyTarget}`}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {Array.isArray(dailyData.leaderboard) &&
+                  dailyData.leaderboard.length > 0 && (
+                    <div className="form-stack">
+                      <h4>Today&apos;s Fastest Solvers</h4>
+                      <ul className="standings-list" data-testid="daily-leaderboard-list">
+                        {dailyData.leaderboard.slice(0, 10).map((entry, idx) => (
+                          <li
+                            key={`${entry.nickname || entry.name}-${idx}`}
+                            className={`standing-row ${idx === 0 ? 'winner' : ''}`}
+                          >
+                            <span className="player-name">
+                              <span>#{idx + 1}</span>
+                              <span>{entry.nickname || entry.name || 'Player'}</span>
+                            </span>
+                            <strong>
+                              {typeof entry.solveTimeMs === 'number'
+                                ? `${(entry.solveTimeMs / 1000).toFixed(2)}s`
+                                : 'Solved'}
+                            </strong>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+              </div>
+            )}
           </section>
         )}
 
@@ -1082,13 +1962,7 @@ export default function App() {
                       aria-label="Round time limit"
                       data-testid="time-limit-options"
                     >
-                      {[
-                        { label: '30s', value: 30000 },
-                        { label: '60s', value: 60000 },
-                        { label: '90s', value: 90000 },
-                        { label: '120s', value: 120000 },
-                        { label: 'No Limit', value: null }
-                      ].map((opt) => (
+                      {TIME_OPTIONS.map((opt) => (
                         <button
                           key={opt.label}
                           type="button"
@@ -1109,13 +1983,7 @@ export default function App() {
                       aria-label="Hand difficulty"
                       data-testid="difficulty-options"
                     >
-                      {[
-                        { label: 'All', value: 'all' },
-                        { label: 'Easy', value: 'easy' },
-                        { label: 'Medium', value: 'medium' },
-                        { label: 'Hard', value: 'hard' },
-                        { label: 'Expert', value: 'expert' }
-                      ].map((opt) => (
+                      {DIFFICULTY_OPTIONS.map((opt) => (
                         <button
                           key={opt.value}
                           type="button"
@@ -1127,6 +1995,18 @@ export default function App() {
                         </button>
                       ))}
                     </div>
+                  </div>
+                  <div className="field-label">
+                    <span>Target Number</span>
+                    <TargetModeSelector
+                      targetMode={targetMode}
+                      targetNumber={targetNumber}
+                      testIdPrefix="create-target"
+                      onChange={({ targetMode: nextMode, targetNumber: nextNum }) => {
+                        setTargetMode(nextMode);
+                        setTargetNumber(nextNum);
+                      }}
+                    />
                   </div>
                   <button
                     type="submit"
@@ -1205,14 +2085,99 @@ export default function App() {
               </ul>
             </div>
 
+            {isHost && (
+              <div className="host-settings-box form-stack" data-testid="lobby-host-settings">
+                <h3>Room Settings</h3>
+                <div className="field-label">
+                  <span>Round Time Limit</span>
+                  <div className="time-options">
+                    {TIME_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        className={`time-chip ${room.roundDurationMs === opt.value ? 'active' : ''}`}
+                        onClick={() =>
+                          handleUpdateRoomSettings({ roundDurationMs: opt.value })
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="field-label">
+                  <span>Difficulty</span>
+                  <div className="time-options">
+                    {DIFFICULTY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`time-chip ${(room.difficulty || 'all') === opt.value ? 'active' : ''}`}
+                        onClick={() =>
+                          handleUpdateRoomSettings({ difficulty: opt.value })
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="field-label">
+                  <span>Target Number</span>
+                  <TargetModeSelector
+                    targetMode={room.targetMode || 'fixed'}
+                    targetNumber={room.targetNumber ?? 24}
+                    testIdPrefix="lobby-target"
+                    onChange={({ targetMode: nextMode, targetNumber: nextNum }) =>
+                      handleUpdateRoomSettings({
+                        targetMode: nextMode,
+                        targetNumber: nextNum === '' ? 24 : nextNum
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="alert alert-info">
               {room.totalRounds} rounds ×{' '}
               {hasTimeLimit ? `${maxRoundSec}s` : 'No time limit'} • Difficulty:{' '}
               <strong style={{ textTransform: 'capitalize' }}>
                 {room.difficulty || 'all'}
+              </strong>{' '}
+              • Target:{' '}
+              <strong>
+                {room.targetMode === 'random'
+                  ? 'Random per round'
+                  : room.targetNumber ?? 24}
               </strong>
               . Ace = 1, Jack = 11, Queen = 12, King = 13. First correct
               expression wins 1 point and ends the round.
+            </div>
+
+            <div className="reaction-row" data-testid="lobby-reaction-bar">
+              <div className="reaction-bar" role="group" aria-label="Send reaction">
+                {REACTION_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className="reaction-btn"
+                    data-testid={`reaction-${emoji}`}
+                    onClick={() => handleSendReaction(emoji)}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+              {reactions.length > 0 && (
+                <div className="floating-reactions" aria-live="polite">
+                  {reactions.map((r) => (
+                    <span key={r.id} className="reaction-toast">
+                      {r.emoji} {r.nickname}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <button
@@ -1249,6 +2214,9 @@ export default function App() {
                 <span className="round-badge" data-testid="round-indicator">
                   Round {room.roundNumber} of {room.totalRounds}
                 </span>
+                <span className="pill pill-target" data-testid="topbar-target">
+                  Target: {activeTarget}
+                </span>
                 <span className="pill pill-you" style={{ textTransform: 'capitalize' }}>
                   {room.difficulty || 'all'}
                 </span>
@@ -1262,7 +2230,30 @@ export default function App() {
                   {copiedLink ? 'Copied!' : 'Copy Invite Link'}
                 </button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {isPlaying && (
+                  <button
+                    type="button"
+                    className={`btn btn-secondary btn-small btn-skip ${
+                      me?.votedSkip ? 'voted' : ''
+                    }`}
+                    data-testid="vote-skip-btn"
+                    disabled={Boolean(me?.votedSkip)}
+                    onClick={handleVoteSkip}
+                  >
+                    {me?.votedSkip ? 'Voted Skip' : 'Vote to Skip'} (
+                    {room.currentRound?.skipVotesCount ?? 0}/
+                    {room.currentRound?.skipVotesNeeded ??
+                      Math.max(
+                        1,
+                        Math.ceil(
+                          (room.players.filter((p) => p.connected).length || 1) /
+                            2
+                        )
+                      )}
+                    )
+                  </button>
+                )}
                 <div
                   className={`timer-pill ${
                     !hasTimeLimit
@@ -1302,6 +2293,14 @@ export default function App() {
                   <span className="score-chip-name">
                     <span>{p.nickname}</span>
                     {p.isHost && <span className="pill pill-host">Host</span>}
+                    {p.streak >= 2 && (
+                      <span
+                        className="pill pill-streak"
+                        data-testid={`streak-badge-${p.nickname}`}
+                      >
+                        🔥 {p.streak}-Win Streak
+                      </span>
+                    )}
                     {!p.connected && (
                       <span className="pill pill-offline">Off</span>
                     )}
@@ -1312,42 +2311,98 @@ export default function App() {
             </div>
 
             <section className="felt-table" aria-label="24 Rush card table">
-              {room.phase === 'round_over' && room.roundResult && (
-                <div
-                  className={`round-banner ${
-                    room.roundResult.outcome === 'won'
-                      ? 'alert-success'
-                      : 'alert-info'
-                  }`}
-                  data-testid="round-result-banner"
-                >
-                  {room.roundResult.outcome === 'won' ? (
-                    <>
-                      <strong>
-                        {room.roundResult.winnerNickname} won Round{' '}
-                        {room.roundNumber}! (+1 pt)
-                      </strong>
-                      <span>
-                        Solution:{' '}
-                        <code>{room.roundResult.winningExpression} = 24</code>
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <strong>Time&apos;s up! No one solved Round {room.roundNumber}.</strong>
-                      <span>
-                        Valid solution:{' '}
-                        <code>{room.roundResult.revealedSolution} = 24</code>
-                      </span>
-                    </>
-                  )}
-                  <span className="helper-note">
-                    {room.roundNumber >= room.totalRounds
-                      ? `Showing final results in ${nextRoundSec}s…`
-                      : `Next round in ${nextRoundSec}s…`}
-                  </span>
+              <div className="table-header-row">
+                <div className="target-banner" data-testid="table-target-banner">
+                  Target: <strong>{activeTarget}</strong>
+                </div>
+                <div className="reaction-bar" role="group" aria-label="Send reaction">
+                  {REACTION_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className="reaction-btn"
+                      data-testid={`reaction-${emoji}`}
+                      onClick={() => handleSendReaction(emoji)}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {reactions.length > 0 && (
+                <div className="floating-reactions" aria-live="polite" data-testid="floating-reactions">
+                  {reactions.map((r) => (
+                    <span key={r.id} className="reaction-toast">
+                      {r.emoji} {r.nickname}
+                    </span>
+                  ))}
                 </div>
               )}
+
+              {room.phase === 'round_over' && room.roundResult && (() => {
+                const rr = room.roundResult;
+                const roundTarget = rr.targetNumber ?? activeTarget;
+                const primarySolution =
+                  rr.winningExpression || rr.sampleSolution || rr.revealedSolution;
+                return (
+                  <div
+                    className={`round-banner ${
+                      rr.outcome === 'won' ? 'alert-success' : 'alert-info'
+                    }`}
+                    data-testid="round-result-banner"
+                  >
+                    {rr.outcome === 'won' ? (
+                      <>
+                        <strong>
+                          {rr.winnerNickname} won Round {room.roundNumber}! (+1 pt)
+                        </strong>
+                        <span>
+                          Solution:{' '}
+                          <code>
+                            {primarySolution} = {roundTarget}
+                          </code>
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <strong>
+                          {rr.reason === 'skipped'
+                            ? `Round ${room.roundNumber} skipped by vote.`
+                            : `Time's up! No one solved Round ${room.roundNumber}.`}
+                        </strong>
+                        {primarySolution && (
+                          <span>
+                            Valid solution:{' '}
+                            <code>
+                              {primarySolution} = {roundTarget}
+                            </code>
+                          </span>
+                        )}
+                      </>
+                    )}
+                    {rr.alternateSolution && rr.alternateSolution !== primarySolution && (
+                      <span className="helper-note" data-testid="alternate-solution">
+                        Another way:{' '}
+                        <code>
+                          {rr.alternateSolution} = {roundTarget}
+                        </code>
+                      </span>
+                    )}
+                    {typeof rr.solutionCount === 'number' && rr.solutionCount > 0 && (
+                      <span className="helper-note" data-testid="solution-count">
+                        {rr.solutionCount} total solution
+                        {rr.solutionCount === 1 ? '' : 's'}
+                      </span>
+                    )}
+                    <span className="helper-note">
+                      {room.roundNumber >= room.totalRounds
+                        ? `Showing final results in ${nextRoundSec}s…`
+                        : `Next round in ${nextRoundSec}s…`}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div className="cards-grid" data-testid="cards-grid">
                 {room.currentRound?.cards.map((card) => {
@@ -1476,7 +2531,7 @@ export default function App() {
                         aria-hidden="true"
                       />
                     )}
-                    Tap cards and operators to build 24…
+                    Tap cards and operators to build {activeTarget}…
                   </span>
                 )}
               </div>
@@ -1564,7 +2619,7 @@ export default function App() {
                   title={canSubmit ? 'Submit expression' : builderHint}
                   onClick={handleSubmit}
                 >
-                  {submitting ? 'Checking…' : 'Submit = 24'}
+                  {submitting ? 'Checking…' : `Submit = ${activeTarget}`}
                 </button>
               </div>
             </section>
@@ -1585,10 +2640,38 @@ export default function App() {
               <div className="alert alert-info">
                 Round {room.totalRounds}{' '}
                 {room.roundResult.outcome === 'won'
-                  ? `won by ${room.roundResult.winnerNickname} with ${room.roundResult.winningExpression} = 24`
-                  : `timed out — sample solution: ${room.roundResult.revealedSolution} = 24`}
+                  ? `won by ${room.roundResult.winnerNickname} with ${room.roundResult.winningExpression} = ${room.roundResult.targetNumber ?? activeTarget}`
+                  : `${room.roundResult.reason === 'skipped' ? 'skipped' : 'timed out'} — sample solution: ${room.roundResult.sampleSolution || room.roundResult.revealedSolution} = ${room.roundResult.targetNumber ?? activeTarget}`}
               </div>
             )}
+
+            {Array.isArray(room.matchResult.mvpAwards) &&
+              room.matchResult.mvpAwards.length > 0 && (
+                <div className="form-stack" data-testid="mvp-awards">
+                  <h3>MVP Awards</h3>
+                  <div className="mvp-grid">
+                    {room.matchResult.mvpAwards.map((award, idx) => (
+                      <div
+                        key={award.id || `${award.title || award.award}-${idx}`}
+                        className="mvp-card"
+                      >
+                        <span className="mvp-icon">{award.icon || '🏅'}</span>
+                        <div>
+                          <div className="mvp-title">
+                            {award.title || award.award || 'MVP'}
+                          </div>
+                          <div className="helper-note">
+                            <strong>{award.nickname}</strong>
+                            {award.detail || award.value
+                              ? ` • ${award.detail || award.value}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             <div>
               <h3>Final Scoreboard</h3>
@@ -1609,6 +2692,11 @@ export default function App() {
                         {p.isHost && (
                           <span className="pill pill-host">Host</span>
                         )}
+                        {p.bestStreak >= 2 && (
+                          <span className="pill pill-streak">
+                            🔥 {p.bestStreak} Best Streak
+                          </span>
+                        )}
                       </span>
                       <strong>{p.score} pts</strong>
                     </li>
@@ -1616,6 +2704,54 @@ export default function App() {
                 })}
               </ul>
             </div>
+
+            {isHost && (
+              <div className="host-settings-box form-stack" data-testid="rematch-options">
+                <h3>Rematch Settings</h3>
+                <div className="field-label">
+                  <span>Round Time Limit</span>
+                  <div className="time-options">
+                    {TIME_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        className={`time-chip ${rematchDurationMs === opt.value ? 'active' : ''}`}
+                        onClick={() => setRematchDurationMs(opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="field-label">
+                  <span>Difficulty</span>
+                  <div className="time-options">
+                    {DIFFICULTY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`time-chip ${rematchDifficulty === opt.value ? 'active' : ''}`}
+                        onClick={() => setRematchDifficulty(opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="field-label">
+                  <span>Target Number</span>
+                  <TargetModeSelector
+                    targetMode={rematchTargetMode}
+                    targetNumber={rematchTargetNumber}
+                    testIdPrefix="rematch-target"
+                    onChange={({ targetMode: nextMode, targetNumber: nextNum }) => {
+                      setRematchTargetMode(nextMode);
+                      setRematchTargetNumber(nextNum);
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="lobby-actions">
               <button

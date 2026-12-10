@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { io as ioc } from 'socket.io-client';
 import { createAppServer } from '../index.js';
-import { evaluateSubmission } from '../game24.js';
+import { RANDOM_TARGETS, dealSolvableHand, evaluateSubmission } from '../game24.js';
+import { RoomManager } from '../roomManager.js';
 
 function makeDeterministicHand() {
   return {
@@ -289,5 +290,209 @@ describe('24 Rush multiplayer server', () => {
     expect(state.phase).toBe('lobby');
     expect(state.players[0].nickname).toBe('Alice');
     expect(state.players[0].score).toBe(0);
+  });
+
+  it('supports target number mode (12 and 36), random target mode, and updateSettings', () => {
+    const rm = new RoomManager({
+      totalRounds: 2,
+      intermissionMs: 50,
+      dealHand: ({ difficulty, target }) => dealSolvableHand({ difficulty, target })
+    });
+    cleanups.push(() => rm.dispose());
+
+    const created = rm.createRoom({
+      nickname: 'Alice',
+      socketId: 's1',
+      targetMode: 'fixed',
+      targetNumber: 12
+    });
+    expect(created.ok).toBe(true);
+    expect(created.state.targetMode).toBe('fixed');
+    expect(created.state.targetNumber).toBe(12);
+
+    const joined = rm.joinRoom({
+      roomCode: created.roomCode,
+      nickname: 'Bob',
+      socketId: 's2'
+    });
+    expect(joined.ok).toBe(true);
+
+    // Non-host cannot update settings
+    const guestUpdate = rm.updateSettings({
+      roomCode: created.roomCode,
+      playerId: joined.playerId,
+      targetNumber: 36
+    });
+    expect(guestUpdate.ok).toBe(false);
+
+    // Host updates targetNumber to 36
+    const hostUpdate = rm.updateSettings({
+      roomCode: created.roomCode,
+      playerId: created.playerId,
+      targetNumber: 36,
+      difficulty: 'all'
+    });
+    expect(hostUpdate.ok).toBe(true);
+    expect(hostUpdate.state.targetNumber).toBe(36);
+
+    const started = rm.startMatch({
+      roomCode: created.roomCode,
+      playerId: created.playerId
+    });
+    expect(started.ok).toBe(true);
+    expect(started.state.currentRound.targetNumber).toBe(36);
+
+    // Cannot update settings mid-match
+    const midMatchUpdate = rm.updateSettings({
+      roomCode: created.roomCode,
+      playerId: created.playerId,
+      targetNumber: 12
+    });
+    expect(midMatchUpdate.ok).toBe(false);
+
+    // Random target mode picks from RANDOM_TARGETS
+    const randomRoom = rm.createRoom({
+      nickname: 'Carol',
+      socketId: 's3',
+      targetMode: 'random'
+    });
+    const randomGuest = rm.joinRoom({
+      roomCode: randomRoom.roomCode,
+      nickname: 'Dave',
+      socketId: 's4'
+    });
+    expect(randomGuest.ok).toBe(true);
+    const randomStarted = rm.startMatch({
+      roomCode: randomRoom.roomCode,
+      playerId: randomRoom.playerId
+    });
+    expect(randomStarted.ok).toBe(true);
+    expect(randomStarted.state.targetMode).toBe('random');
+    expect(RANDOM_TARGETS).toContain(randomStarted.state.currentRound.targetNumber);
+  });
+
+  it('supports voteSkip with >50% threshold and reveals solutions with reason skipped', () => {
+    const rm = new RoomManager({
+      totalRounds: 3,
+      intermissionMs: 5000,
+      dealHand: makeDeterministicHand
+    });
+    cleanups.push(() => rm.dispose());
+
+    const host = rm.createRoom({ nickname: 'Alice', socketId: 's1' });
+    const guest = rm.joinRoom({
+      roomCode: host.roomCode,
+      nickname: 'Bob',
+      socketId: 's2'
+    });
+    rm.startMatch({ roomCode: host.roomCode, playerId: host.playerId });
+
+    // 1 of 2 players votes skip (50% is not > 50%)
+    const vote1 = rm.voteSkip({ roomCode: host.roomCode, playerId: host.playerId });
+    expect(vote1.ok).toBe(true);
+    expect(vote1.skipped).toBe(false);
+    expect(vote1.voted).toBe(true);
+    expect(vote1.skipVotesCount).toBe(1);
+    expect(vote1.state.currentRound.skipVotesCount).toBe(1);
+    expect(vote1.state.currentRound.skipVotesNeeded).toBe(2);
+    expect(vote1.state.players.find((p) => p.id === host.playerId).votedSkip).toBe(true);
+
+    // Toggle off
+    const unvote = rm.voteSkip({ roomCode: host.roomCode, playerId: host.playerId });
+    expect(unvote.voted).toBe(false);
+    expect(unvote.skipVotesCount).toBe(0);
+
+    // Both vote skip -> 2/2 > 50% -> immediately skips
+    rm.voteSkip({ roomCode: host.roomCode, playerId: host.playerId });
+    const vote2 = rm.voteSkip({ roomCode: host.roomCode, playerId: guest.playerId });
+    expect(vote2.ok).toBe(true);
+    expect(vote2.skipped).toBe(true);
+    expect(vote2.state.phase).toBe('round_over');
+    expect(vote2.state.roundResult.outcome).toBe('skipped');
+    expect(vote2.state.roundResult.reason).toBe('skipped');
+    expect(vote2.state.roundResult.revealedSolution).toBeTruthy();
+    expect(vote2.state.roundResult.solutionCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('tracks streaks, mvpAwards, and applies updated settings on playAgain', async () => {
+    const rm = new RoomManager({
+      totalRounds: 2,
+      intermissionMs: 30,
+      dealHand: makeDeterministicHand
+    });
+    cleanups.push(() => rm.dispose());
+
+    const host = rm.createRoom({
+      nickname: 'Alice',
+      socketId: 's1',
+      targetMode: 'fixed',
+      targetNumber: 24
+    });
+    const guest = rm.joinRoom({
+      roomCode: host.roomCode,
+      nickname: 'Bob',
+      socketId: 's2'
+    });
+    rm.startMatch({ roomCode: host.roomCode, playerId: host.playerId });
+
+    // Guest submits one wrong answer, host wins Round 1 with fraction solve
+    rm.submitAnswer({
+      roomCode: host.roomCode,
+      playerId: guest.playerId,
+      expression: '1 + 3 + 4 + 6'
+    });
+    const win1 = rm.submitAnswer({
+      roomCode: host.roomCode,
+      playerId: host.playerId,
+      expression: '6 / (1 - 3 / 4)'
+    });
+    expect(win1.ok).toBe(true);
+
+    let state = rm.getRoomState(host.roomCode);
+    expect(state.players.find((p) => p.id === host.playerId).streak).toBe(1);
+    expect(state.players.find((p) => p.id === host.playerId).bestStreak).toBe(1);
+    expect(state.roundResult.reason).toBe('solved');
+    expect(state.roundResult.solutionCount).toBeGreaterThanOrEqual(1);
+
+    // Wait for Round 2
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    state = rm.getRoomState(host.roomCode);
+    expect(state.phase).toBe('playing');
+    expect(state.roundNumber).toBe(2);
+
+    // Host wins Round 2 -> streak = 2, bestStreak = 2
+    const win2 = rm.submitAnswer({
+      roomCode: host.roomCode,
+      playerId: host.playerId,
+      expression: '6 / (1 - 3 / 4)'
+    });
+    expect(win2.ok).toBe(true);
+
+    // Wait for match_over
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    state = rm.getRoomState(host.roomCode);
+    expect(state.phase).toBe('match_over');
+    expect(state.matchResult.mvpAwards.length).toBeGreaterThanOrEqual(3);
+    const awardTitles = state.matchResult.mvpAwards.map((a) => a.title);
+    expect(awardTitles).toContain('Fastest Finger');
+    expect(awardTitles).toContain('Streak Master');
+    expect(awardTitles).toContain('Fraction Wizard');
+    expect(awardTitles).toContain('Sharpshooter');
+
+    // Play again with updated settings (targetNumber: 12, difficulty: 'hard')
+    // Use real dealSolvableHand for the rematch
+    rm.dealHand = ({ difficulty, target }) => dealSolvableHand({ difficulty, target });
+    const rematch = rm.playAgain({
+      roomCode: host.roomCode,
+      playerId: host.playerId,
+      targetNumber: 12,
+      difficulty: 'hard'
+    });
+    expect(rematch.ok).toBe(true);
+    expect(rematch.state.phase).toBe('playing');
+    expect(rematch.state.targetNumber).toBe(12);
+    expect(rematch.state.difficulty).toBe('hard');
+    expect(rematch.state.currentRound.targetNumber).toBe(12);
+    expect(rematch.state.players.every((p) => p.score === 0 && p.streak === 0 && p.bestStreak === 0)).toBe(true);
   });
 });

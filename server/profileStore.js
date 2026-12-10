@@ -79,6 +79,18 @@ export function getLevelInfo(xp = 0) {
   };
 }
 
+const DIFFICULTY_KEYS = ['all', 'easy', 'medium', 'hard', 'expert'];
+
+function createDefaultDifficultyStats() {
+  return {
+    all: { solved: 0, attempts: 0 },
+    easy: { solved: 0, attempts: 0 },
+    medium: { solved: 0, attempts: 0 },
+    hard: { solved: 0, attempts: 0 },
+    expert: { solved: 0, attempts: 0 }
+  };
+}
+
 export function createEmptyStats() {
   return {
     xp: 0,
@@ -86,6 +98,10 @@ export function createEmptyStats() {
     matchesPlayed: 0,
     matchesWon: 0,
     bestSolveMs: null,
+    totalSubmissions: 0,
+    validSubmissions: 0,
+    totalSolveMs: 0,
+    difficultyStats: createDefaultDifficultyStats(),
     unlockedAchievements: []
   };
 }
@@ -101,12 +117,30 @@ export function mergeStats(base, incoming) {
       ? Math.min(a.bestSolveMs, b.bestSolveMs)
       : a.bestSolveMs ?? b.bestSolveMs ?? null;
 
+  const difficultyStats = {};
+  for (const key of DIFFICULTY_KEYS) {
+    difficultyStats[key] = {
+      solved: Math.max(
+        a.difficultyStats?.[key]?.solved ?? 0,
+        b.difficultyStats?.[key]?.solved ?? 0
+      ),
+      attempts: Math.max(
+        a.difficultyStats?.[key]?.attempts ?? 0,
+        b.difficultyStats?.[key]?.attempts ?? 0
+      )
+    };
+  }
+
   return {
     xp: Math.max(a.xp ?? 0, b.xp ?? 0),
     roundsSolved: Math.max(a.roundsSolved ?? 0, b.roundsSolved ?? 0),
     matchesPlayed: Math.max(a.matchesPlayed ?? 0, b.matchesPlayed ?? 0),
     matchesWon: Math.max(a.matchesWon ?? 0, b.matchesWon ?? 0),
     bestSolveMs,
+    totalSubmissions: Math.max(a.totalSubmissions ?? 0, b.totalSubmissions ?? 0),
+    validSubmissions: Math.max(a.validSubmissions ?? 0, b.validSubmissions ?? 0),
+    totalSolveMs: Math.max(a.totalSolveMs ?? 0, b.totalSolveMs ?? 0),
+    difficultyStats,
     unlockedAchievements: unlocked
   };
 }
@@ -121,11 +155,16 @@ export class ProfileStore {
       crypto.randomBytes(32).toString('hex');
     this.dataFile =
       options.dataFile ?? path.resolve(process.cwd(), 'data/profiles.json');
+    this.dailyFile =
+      options.dailyFile ??
+      path.join(path.dirname(this.dataFile), 'daily-leaderboard.json');
     this.oauthClient = this.googleClientId
       ? new OAuth2Client(this.googleClientId)
       : null;
     this.profiles = new Map();
+    this.dailyBoards = new Map();
     this.#load();
+    this.#loadDaily();
   }
 
   isGoogleEnabled() {
@@ -181,6 +220,79 @@ export class ProfileStore {
     existing.updatedAt = Date.now();
     this.#save();
     return existing;
+  }
+
+  recordDailySolve({
+    dateStr,
+    playerKey,
+    nickname,
+    picture = '',
+    solveTimeMs,
+    expression = ''
+  }) {
+    if (!dateStr || !playerKey) {
+      return null;
+    }
+    const safeSolveMs = Math.max(0, Math.round(Number(solveTimeMs) || 0));
+    let board = this.dailyBoards.get(dateStr);
+    if (!board) {
+      board = new Map();
+      this.dailyBoards.set(dateStr, board);
+    }
+
+    const existing = board.get(playerKey);
+    if (!existing || safeSolveMs < existing.solveTimeMs) {
+      const entry = {
+        playerKey,
+        nickname: nickname || 'Player',
+        picture: picture || '',
+        solveTimeMs: safeSolveMs,
+        expression: expression || '',
+        solvedAt: Date.now()
+      };
+      board.set(playerKey, entry);
+      this.#saveDaily();
+      return entry;
+    }
+
+    return existing;
+  }
+
+  getDailyLeaderboard(dateStr, limit = 20) {
+    const board = this.dailyBoards.get(dateStr);
+    if (!board) {
+      return [];
+    }
+    return [...board.values()]
+      .sort((a, b) => a.solveTimeMs - b.solveTimeMs || a.solvedAt - b.solvedAt)
+      .slice(0, limit);
+  }
+
+  getGlobalLeaderboard(limit = 20) {
+    return [...this.profiles.values()]
+      .map((profile) => {
+        const stats = profile.stats ?? createEmptyStats();
+        const levelInfo = getLevelInfo(stats.xp ?? 0);
+        const matchesPlayed = stats.matchesPlayed ?? 0;
+        const matchesWon = stats.matchesWon ?? 0;
+        const winRate =
+          matchesPlayed > 0 ? Math.round((matchesWon / matchesPlayed) * 100) : 0;
+
+        return {
+          name: profile.name || 'Player',
+          picture: profile.picture || '',
+          xp: levelInfo.xp,
+          level: levelInfo.level,
+          title: levelInfo.title,
+          roundsSolved: stats.roundsSolved ?? 0,
+          matchesPlayed,
+          matchesWon,
+          bestSolveMs: stats.bestSolveMs ?? null,
+          winRate
+        };
+      })
+      .sort((a, b) => b.xp - a.xp || b.roundsSolved - a.roundsSolved)
+      .slice(0, limit);
   }
 
   signSessionToken(sub) {
@@ -245,6 +357,38 @@ export class ProfileStore {
       fs.mkdirSync(path.dirname(this.dataFile), { recursive: true });
       const obj = Object.fromEntries(this.profiles.entries());
       fs.writeFileSync(this.dataFile, JSON.stringify(obj, null, 2), 'utf8');
+    } catch {
+      // Ignore disk write errors in read-only environments
+    }
+  }
+
+  #loadDaily() {
+    try {
+      if (!fs.existsSync(this.dailyFile)) {
+        return;
+      }
+      const raw = fs.readFileSync(this.dailyFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        for (const [dateStr, entries] of Object.entries(parsed)) {
+          if (entries && typeof entries === 'object') {
+            this.dailyBoards.set(dateStr, new Map(Object.entries(entries)));
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt or missing file on startup
+    }
+  }
+
+  #saveDaily() {
+    try {
+      fs.mkdirSync(path.dirname(this.dailyFile), { recursive: true });
+      const obj = {};
+      for (const [dateStr, board] of this.dailyBoards.entries()) {
+        obj[dateStr] = Object.fromEntries(board.entries());
+      }
+      fs.writeFileSync(this.dailyFile, JSON.stringify(obj, null, 2), 'utf8');
     } catch {
       // Ignore disk write errors in read-only environments
     }

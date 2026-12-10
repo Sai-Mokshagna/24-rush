@@ -1,5 +1,30 @@
 export const STATS_KEY = '24rush.stats.v1';
 
+export const DIFFICULTY_KEYS = ['easy', 'medium', 'hard', 'expert'];
+
+export const TABLE_THEMES = [
+  { id: 'paper', label: 'Paper Studio', unlockLevel: 1 },
+  { id: 'felt', label: 'Classic Felt', unlockLevel: 1 },
+  { id: 'midnight', label: 'Midnight Slate', unlockLevel: 2 },
+  { id: 'gold', label: 'Gold Casino', unlockLevel: 3 },
+  { id: 'mono', label: 'Minimalist Mono', unlockLevel: 4 }
+];
+
+export function isThemeUnlocked(themeId, level = 1) {
+  const theme = TABLE_THEMES.find((t) => t.id === themeId);
+  if (!theme) return false;
+  return Number(level) >= theme.unlockLevel;
+}
+
+export function createEmptyDifficultyStats() {
+  return {
+    easy: { solved: 0, attempts: 0 },
+    medium: { solved: 0, attempts: 0 },
+    hard: { solved: 0, attempts: 0 },
+    expert: { solved: 0, attempts: 0 }
+  };
+}
+
 export const DEFAULT_ACHIEVEMENTS = [
   { id: 'first_solve', title: 'First 24', description: 'Solve your first round', icon: '🎯' },
   { id: 'quick_draw', title: 'Quick Draw', description: 'Solve a round in under 15 seconds', icon: '⚡' },
@@ -30,6 +55,17 @@ export function getLevelInfo(xp = 0) {
   return { xp: safeXp, level, title, currentLevelXp, nextLevelXp };
 }
 
+function mergeDifficultyStats(aDiff, bDiff) {
+  const result = createEmptyDifficultyStats();
+  for (const key of DIFFICULTY_KEYS) {
+    result[key] = {
+      solved: Math.max(aDiff?.[key]?.solved ?? 0, bDiff?.[key]?.solved ?? 0),
+      attempts: Math.max(aDiff?.[key]?.attempts ?? 0, bDiff?.[key]?.attempts ?? 0)
+    };
+  }
+  return result;
+}
+
 export function createEmptyStats() {
   return {
     xp: 0,
@@ -37,6 +73,10 @@ export function createEmptyStats() {
     matchesPlayed: 0,
     matchesWon: 0,
     bestSolveMs: null,
+    totalSubmissions: 0,
+    validSubmissions: 0,
+    totalSolveMs: 0,
+    difficultyStats: createEmptyDifficultyStats(),
     unlockedAchievements: []
   };
 }
@@ -46,7 +86,12 @@ export function loadLocalStats() {
     const raw = window.localStorage.getItem(STATS_KEY);
     if (!raw) return createEmptyStats();
     const parsed = JSON.parse(raw);
-    return { ...createEmptyStats(), ...parsed };
+    const empty = createEmptyStats();
+    return {
+      ...empty,
+      ...parsed,
+      difficultyStats: mergeDifficultyStats(empty.difficultyStats, parsed?.difficultyStats)
+    };
   } catch {
     return createEmptyStats();
   }
@@ -76,8 +121,39 @@ export function mergeStats(base, incoming) {
     matchesPlayed: Math.max(a.matchesPlayed ?? 0, b.matchesPlayed ?? 0),
     matchesWon: Math.max(a.matchesWon ?? 0, b.matchesWon ?? 0),
     bestSolveMs,
+    totalSubmissions: Math.max(a.totalSubmissions ?? 0, b.totalSubmissions ?? 0),
+    validSubmissions: Math.max(a.validSubmissions ?? 0, b.validSubmissions ?? 0),
+    totalSolveMs: Math.max(a.totalSolveMs ?? 0, b.totalSolveMs ?? 0),
+    difficultyStats: mergeDifficultyStats(a.difficultyStats, b.difficultyStats),
     unlockedAchievements: unlocked
   };
+}
+
+export function recordAttempt(stats, { difficulty, valid, solveTimeMs } = {}) {
+  const base = stats ?? createEmptyStats();
+  const nextDiffStats = mergeDifficultyStats(base.difficultyStats, null);
+  const diffKey = DIFFICULTY_KEYS.includes(difficulty) ? difficulty : null;
+
+  if (diffKey) {
+    nextDiffStats[diffKey] = {
+      solved: nextDiffStats[diffKey].solved + (valid ? 1 : 0),
+      attempts: nextDiffStats[diffKey].attempts + 1
+    };
+  }
+
+  return {
+    ...base,
+    totalSubmissions: (base.totalSubmissions ?? 0) + 1,
+    validSubmissions: (base.validSubmissions ?? 0) + (valid ? 1 : 0),
+    totalSolveMs:
+      (base.totalSolveMs ?? 0) +
+      (valid && typeof solveTimeMs === 'number' && solveTimeMs >= 0 ? solveTimeMs : 0),
+    difficultyStats: nextDiffStats
+  };
+}
+
+export function applyWrongAttempt(stats, { difficulty } = {}) {
+  return recordAttempt(stats, { difficulty, valid: false });
 }
 
 const DIFFICULTY_XP = {
@@ -89,9 +165,10 @@ const DIFFICULTY_XP = {
 };
 
 export function applyRoundWin(stats, { solveTimeMs, expression, difficulty, matchRoundWins }) {
+  const recorded = recordAttempt(stats, { difficulty, valid: true, solveTimeMs });
   const next = {
-    ...stats,
-    unlockedAchievements: [...(stats.unlockedAchievements ?? [])]
+    ...recorded,
+    unlockedAchievements: [...(recorded.unlockedAchievements ?? [])]
   };
   const newlyUnlocked = [];
 
