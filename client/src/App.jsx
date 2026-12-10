@@ -458,8 +458,12 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetch('/api/config').then((r) => r.json()).catch(() => null),
-      fetch('/api/auth/me').then((r) => r.json()).catch(() => null)
+      fetch('/api/config', { credentials: 'same-origin' })
+        .then((r) => r.json())
+        .catch(() => null),
+      fetch('/api/auth/me', { credentials: 'same-origin' })
+        .then((r) => r.json())
+        .catch(() => null)
     ]).then(([cfg, auth]) => {
       if (cancelled) return;
       if (cfg?.ok) {
@@ -530,6 +534,7 @@ export default function App() {
           try {
             const res = await fetch('/api/auth/google', {
               method: 'POST',
+              credentials: 'same-origin',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 credential: response.credential,
@@ -538,6 +543,7 @@ export default function App() {
             });
             const data = await res.json();
             if (data?.ok && data.user) {
+              setLobbyError('');
               setGoogleUser(data.user);
               const merged = mergeStats(loadLocalStats(), data.user.stats);
               saveLocalStats(merged);
@@ -549,15 +555,17 @@ export default function App() {
                 socketRef.current.disconnect();
                 socketRef.current.connect();
               }
-              fetch('/api/friends')
+              fetch('/api/friends', { credentials: 'same-origin' })
                 .then((r) => r.json())
                 .then((fData) => {
                   if (fData?.ok) setFriendsState(fData);
                 })
                 .catch(() => {});
+            } else {
+              setLobbyError(data?.error || 'Google sign-in failed on server');
             }
           } catch {
-            // Ignore transient sign-in failure
+            setLobbyError('Google sign-in request failed — please try again');
           }
         }
       });

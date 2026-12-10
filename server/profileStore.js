@@ -147,8 +147,9 @@ export function mergeStats(base, incoming) {
 
 export class ProfileStore {
   constructor(options = {}) {
-    this.googleClientId =
-      options.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? '';
+    this.googleClientId = (
+      options.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? ''
+    ).trim();
     this.sessionSecret =
       options.sessionSecret ??
       process.env.SESSION_SECRET ??

@@ -44,6 +44,7 @@ function serializeUserResponse(record) {
 
 export function createAppServer(options = {}) {
   const app = express();
+  app.set('trust proxy', 1);
   const server = http.createServer(app);
   const io = new SocketIOServer(server, {
     cors: options.cors ?? { origin: '*' }
@@ -142,10 +143,12 @@ export function createAppServer(options = {}) {
       const googleUser = await profileStore.verifyGoogleCredential(credential);
       const record = profileStore.upsertGoogleUser(googleUser, guestStats);
       const token = profileStore.signSessionToken(record.sub);
+      const isHttps =
+        req.secure || req.headers['x-forwarded-proto'] === 'https';
       res.cookie(SESSION_COOKIE, token, {
         httpOnly: true,
         sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
+        secure: isHttps,
         maxAge: 30 * 24 * 60 * 60 * 1000,
         path: '/'
       });
