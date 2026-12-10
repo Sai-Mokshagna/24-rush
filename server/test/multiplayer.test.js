@@ -88,7 +88,10 @@ describe('24 Rush multiplayer server', () => {
 
     const created = await emitAck(host, 'create_room', { nickname: 'Alice' });
     expect(created.ok).toBe(true);
-    expect(created.roomCode).toHaveLength(5);
+    expect(created.roomCode).toMatch(/^\d{1,3}$/);
+    const codeNum = Number(created.roomCode);
+    expect(codeNum).toBeGreaterThanOrEqual(1);
+    expect(codeNum).toBeLessThanOrEqual(999);
 
     // Cannot start with 1 player
     const earlyStart = await emitAck(host, 'start_game');

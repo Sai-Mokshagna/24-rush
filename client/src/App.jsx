@@ -1890,7 +1890,7 @@ export default function App() {
                       <input
                         type="text"
                         maxLength={5}
-                        placeholder="Z88VK"
+                        placeholder="123"
                         className="text-input code-input"
                         data-testid="join-room-code"
                         value={joinRoomCode}

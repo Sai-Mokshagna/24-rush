@@ -7,7 +7,6 @@ import {
   findSolutions
 } from './game24.js';
 
-const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const DEFAULT_TOTAL_ROUNDS = 5;
 export const DEFAULT_ROUND_DURATION_MS = 60_000;
 export const DEFAULT_INTERMISSION_MS = 4_000;
@@ -30,11 +29,13 @@ export class RoomManager {
 
   generateRoomCode() {
     for (let i = 0; i < 100; i += 1) {
-      let code = '';
-      for (let c = 0; c < 5; c += 1) {
-        const idx = crypto.randomInt(0, ROOM_CODE_ALPHABET.length);
-        code += ROOM_CODE_ALPHABET[idx];
+      const code = String(crypto.randomInt(1, 1000));
+      if (!this.rooms.has(code)) {
+        return code;
       }
+    }
+    for (let n = 1; n <= 999; n += 1) {
+      const code = String(n);
       if (!this.rooms.has(code)) {
         return code;
       }
