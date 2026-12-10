@@ -2931,13 +2931,13 @@ export default function App() {
         )}
         {!leaderboardLoading && !leaderboardError && (
           <>
-            {activeLeaderboardRows.length === 0 ? (
+            {leaderboardList.length === 0 ? (
               <p className="helper-note">
                 No entries yet. Sign in or complete a Daily Challenge to appear!
               </p>
             ) : (
               <ul className="standings-list" data-testid="leaderboard-list">
-                {activeLeaderboardRows.map((row, idx) => (
+                {leaderboardList.map((row, idx) => (
                   <li
                     key={row.id || row.sub || `${row.nickname || row.name}-${idx}`}
                     className="standing-row"
