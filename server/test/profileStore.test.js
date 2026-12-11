@@ -390,6 +390,20 @@ describe('ProfileStore, levels, and session tokens', () => {
       });
       const delJson = await delRes.json();
       expect(delJson.friends).toHaveLength(0);
+
+      // Verify Bearer token works cross-origin without cookies and re-hydrates if needed
+      const bearerToken = store.signSessionToken({
+        sub: 'sub-charlie',
+        name: 'Charlie',
+        email: 'charlie@example.com',
+        picture: ''
+      });
+      const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${bearerToken}` }
+      });
+      const meJson = await meRes.json();
+      expect(meJson.ok).toBe(true);
+      expect(meJson.user?.name).toBe('Charlie');
     } finally {
       aliceSocket.disconnect();
       bobSocket.disconnect();

@@ -460,9 +460,18 @@ export class ProfileStore {
       .slice(0, limit);
   }
 
-  signSessionToken(sub) {
+  signSessionToken(subOrUser) {
+    const info =
+      typeof subOrUser === 'string'
+        ? { sub: subOrUser }
+        : {
+            sub: subOrUser.sub,
+            name: subOrUser.name || '',
+            email: subOrUser.email || '',
+            picture: subOrUser.picture || ''
+          };
     const payload = Buffer.from(
-      JSON.stringify({ sub, iat: Date.now() }),
+      JSON.stringify({ ...info, iat: Date.now() }),
       'utf8'
     ).toString('base64url');
     const sig = crypto
@@ -472,7 +481,7 @@ export class ProfileStore {
     return `${payload}.${sig}`;
   }
 
-  verifySessionToken(token) {
+  verifySessionPayload(token) {
     if (typeof token !== 'string' || !token.includes('.')) {
       return null;
     }
@@ -494,10 +503,14 @@ export class ProfileStore {
     }
     try {
       const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-      return parsed?.sub ?? null;
+      return parsed?.sub ? parsed : null;
     } catch {
       return null;
     }
+  }
+
+  verifySessionToken(token) {
+    return this.verifySessionPayload(token)?.sub ?? null;
   }
 
   #generateFriendCode() {

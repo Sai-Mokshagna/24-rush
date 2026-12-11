@@ -97,9 +97,33 @@ export function createAppServer(options = {}) {
     }
   };
 
-  const getSessionSub = (req) => {
+  const extractTokenFromRequest = (req) => {
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      return authHeader.slice(7).trim();
+    }
     const cookies = parseCookies(req.headers.cookie);
-    return profileStore.verifySessionToken(cookies[SESSION_COOKIE]);
+    return cookies[SESSION_COOKIE] || null;
+  };
+
+  const resolveUserFromToken = (token) => {
+    const payload = profileStore.verifySessionPayload(token);
+    if (!payload?.sub) return null;
+    let rec = profileStore.getProfile(payload.sub);
+    if (!rec && payload.name) {
+      rec = profileStore.upsertGoogleUser({
+        sub: payload.sub,
+        name: payload.name,
+        email: payload.email || '',
+        picture: payload.picture || ''
+      });
+    }
+    return rec;
+  };
+
+  const getSessionSub = (req) => {
+    const rec = resolveUserFromToken(extractTokenFromRequest(req));
+    return rec?.sub ?? null;
   };
 
   const roomManager = new RoomManager({
@@ -119,7 +143,7 @@ export function createAppServer(options = {}) {
         'Access-Control-Allow-Methods',
         'GET,POST,PUT,DELETE,OPTIONS'
       );
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     }
     if (req.method === 'OPTIONS') {
       res.sendStatus(204);
@@ -146,9 +170,7 @@ export function createAppServer(options = {}) {
   });
 
   app.get('/api/auth/me', (req, res) => {
-    const cookies = parseCookies(req.headers.cookie);
-    const sub = profileStore.verifySessionToken(cookies[SESSION_COOKIE]);
-    const record = sub ? profileStore.getProfile(sub) : null;
+    const record = resolveUserFromToken(extractTokenFromRequest(req));
     res.json({ ok: true, user: serializeUserResponse(record) });
   });
 
@@ -161,7 +183,7 @@ export function createAppServer(options = {}) {
       }
       const googleUser = await profileStore.verifyGoogleCredential(credential);
       const record = profileStore.upsertGoogleUser(googleUser, guestStats);
-      const token = profileStore.signSessionToken(record.sub);
+      const token = profileStore.signSessionToken(record);
       const isHttps =
         req.secure || req.headers['x-forwarded-proto'] === 'https';
       const isCrossOrigin = Boolean(
@@ -175,7 +197,11 @@ export function createAppServer(options = {}) {
         maxAge: 30 * 24 * 60 * 60 * 1000,
         path: '/'
       });
-      res.json({ ok: true, user: serializeUserResponse(record) });
+      res.json({
+        ok: true,
+        sessionToken: token,
+        user: serializeUserResponse(record)
+      });
     } catch (err) {
       res.status(401).json({
         ok: false,
@@ -421,9 +447,11 @@ export function createAppServer(options = {}) {
     };
 
     const initialCookies = parseCookies(socket.handshake.headers?.cookie);
-    const initialSub = profileStore.verifySessionToken(initialCookies[SESSION_COOKIE]);
-    if (initialSub) {
-      registerSocketUser(initialSub);
+    const initialToken =
+      socket.handshake.auth?.token || initialCookies[SESSION_COOKIE] || null;
+    const initialUser = resolveUserFromToken(initialToken);
+    if (initialUser?.sub) {
+      registerSocketUser(initialUser.sub);
     }
 
     socket.on('auth_refresh', (payload = {}, cb) => {

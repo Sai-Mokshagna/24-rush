@@ -16,13 +16,40 @@ import {
 
 const SESSION_KEY = '24rush.session.v1';
 const THEME_KEY = '24rush.theme.v1';
+const AUTH_TOKEN_KEY = '24rush.authToken.v1';
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+function loadAuthToken() {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveAuthToken(token) {
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function apiFetch(path, options = {}) {
   const url = API_BASE ? `${API_BASE}${path}` : path;
+  const token = loadAuthToken();
+  const headers = { ...(options.headers || {}) };
+  if (token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   return fetch(url, {
     credentials: API_BASE ? 'include' : 'same-origin',
-    ...options
+    ...options,
+    headers
   });
 }
 const REACTION_EMOJIS = ['👏', '🤯', '🔥', '😅'];
@@ -689,14 +716,18 @@ export default function App() {
             const data = await res.json();
             if (data?.ok && data.user) {
               setLobbyError('');
+              if (data.sessionToken) {
+                saveAuthToken(data.sessionToken);
+              }
               setGoogleUser(data.user);
               const merged = mergeStats(loadLocalStats(), data.user.stats);
               saveLocalStats(merged);
               setStats(merged);
               setCreateNickname((prev) => prev || data.user.name || '');
               setJoinNickname((prev) => prev || data.user.name || '');
-              // Reconnect socket so the new session cookie is sent in handshake
+              // Reconnect socket so the new session token is sent in handshake
               if (socketRef.current) {
+                socketRef.current.auth = { token: data.sessionToken || loadAuthToken() };
                 socketRef.current.disconnect();
                 socketRef.current.connect();
               }
@@ -731,6 +762,7 @@ export default function App() {
   // Socket lifecycle + automatic seat restoration on refresh
   useEffect(() => {
     const socket = io(API_BASE || undefined, {
+      auth: { token: loadAuthToken() },
       withCredentials: true,
       transports: ['websocket', 'polling']
     });
@@ -950,10 +982,12 @@ export default function App() {
 
   const handleLogout = async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    saveAuthToken(null);
     setGoogleUser(null);
     setFriendsState(null);
     setIncomingInvite(null);
     if (socketRef.current) {
+      socketRef.current.auth = { token: '' };
       socketRef.current.disconnect();
       socketRef.current.connect();
     }
