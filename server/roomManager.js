@@ -504,6 +504,53 @@ export class RoomManager {
     return { ok: true, roomDestroyed: false, state: this.serializeRoom(room) };
   }
 
+  kickPlayer({ roomCode, hostId, targetPlayerId }) {
+    const code = this.normalizeRoomCode(roomCode);
+    const room = this.rooms.get(code);
+    if (!room) {
+      return { ok: false, error: 'Room not found' };
+    }
+    if (room.hostId !== hostId) {
+      return { ok: false, error: 'Only the host can kick players' };
+    }
+    if (!targetPlayerId || targetPlayerId === hostId) {
+      return { ok: false, error: 'Cannot kick yourself' };
+    }
+
+    const idx = room.players.findIndex((p) => p.id === targetPlayerId);
+    if (idx === -1) {
+      return { ok: false, error: 'Player not found in room' };
+    }
+
+    const [kicked] = room.players.splice(idx, 1);
+    if (room.currentRound?.skipVotes) {
+      room.currentRound.skipVotes.delete(kicked.id);
+    }
+
+    if (room.players.length < MIN_PLAYERS_TO_START && room.phase !== 'lobby') {
+      this.#clearTimers(room);
+      room.phase = 'lobby';
+      room.roundNumber = 0;
+      room.currentRound = null;
+      room.roundResult = null;
+      room.matchResult = null;
+      for (const p of room.players) {
+        this.#resetPlayerStats(p);
+      }
+    }
+
+    this.onRoomUpdated(room);
+    return {
+      ok: true,
+      kickedPlayer: {
+        id: kicked.id,
+        nickname: kicked.nickname,
+        socketId: kicked.socketId
+      },
+      state: this.serializeRoom(room)
+    };
+  }
+
   handleDisconnect(socketId) {
     for (const [code, room] of this.rooms.entries()) {
       const player = room.players.find((p) => p.socketId === socketId);

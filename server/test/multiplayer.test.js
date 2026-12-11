@@ -498,4 +498,50 @@ describe('24 Rush multiplayer server', () => {
     expect(rematch.state.currentRound.targetNumber).toBe(12);
     expect(rematch.state.players.every((p) => p.score === 0 && p.streak === 0 && p.bestStreak === 0)).toBe(true);
   });
+
+  it('allows host to kick a player and rejects non-host or self kicks', async () => {
+    const { connectClient } = await setupServer({ intermissionMs: 80 });
+    const host = await connectClient();
+    const guest = await connectClient();
+
+    const created = await emitAck(host, 'create_room', { nickname: 'Alice' });
+    const joined = await emitAck(guest, 'join_room', {
+      roomCode: created.roomCode,
+      nickname: 'Bob'
+    });
+    await emitAck(host, 'start_game');
+
+    // Non-host cannot kick
+    const guestKick = await emitAck(guest, 'kick_player', {
+      targetPlayerId: created.playerId
+    });
+    expect(guestKick.ok).toBe(false);
+
+    // Host cannot kick self
+    const selfKick = await emitAck(host, 'kick_player', {
+      targetPlayerId: created.playerId
+    });
+    expect(selfKick.ok).toBe(false);
+
+    // Host kicks Bob -> Bob gets kicked_from_room & Alice returns to lobby
+    const kickedEvent = new Promise((resolve) => {
+      guest.once('kicked_from_room', resolve);
+    });
+    const hostLobby = waitForState(
+      host,
+      (s) => s.phase === 'lobby' && s.players.length === 1
+    );
+
+    const kickRes = await emitAck(host, 'kick_player', {
+      targetPlayerId: joined.playerId
+    });
+    expect(kickRes.ok).toBe(true);
+
+    const kickedPayload = await kickedEvent;
+    expect(kickedPayload.roomCode).toBe(created.roomCode);
+
+    const finalState = await hostLobby;
+    expect(finalState.players).toHaveLength(1);
+    expect(finalState.players[0].nickname).toBe('Alice');
+  });
 });

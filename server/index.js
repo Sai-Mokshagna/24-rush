@@ -654,6 +654,41 @@ export function createAppServer(options = {}) {
       respond(cb, result);
     });
 
+    socket.on('kick_player', (payload = {}, cb) => {
+      const { roomCode, playerId } = socket.data;
+      if (!roomCode || !playerId) {
+        respond(cb, { ok: false, error: 'Not in a room' });
+        return;
+      }
+      const result = roomManager.kickPlayer({
+        roomCode,
+        hostId: playerId,
+        targetPlayerId: payload.targetPlayerId
+      });
+      if (!result.ok) {
+        respond(cb, result);
+        return;
+      }
+      const kickedSocketId = result.kickedPlayer?.socketId;
+      if (kickedSocketId) {
+        const kickedSocket = io.sockets.sockets.get(kickedSocketId);
+        if (kickedSocket) {
+          kickedSocket.emit('kicked_from_room', {
+            roomCode,
+            reason: 'You were removed from the room by the host.'
+          });
+          kickedSocket.leave(roomCode);
+          kickedSocket.data.roomCode = null;
+          kickedSocket.data.playerId = null;
+          if (kickedSocket.data.sub) {
+            userActiveRooms.delete(kickedSocket.data.sub);
+            notifyFriendsState(kickedSocket.data.sub);
+          }
+        }
+      }
+      respond(cb, { ok: true, state: result.state });
+    });
+
     socket.on('disconnect', () => {
       roomManager.handleDisconnect(socket.id);
       const sub = socket.data.sub;

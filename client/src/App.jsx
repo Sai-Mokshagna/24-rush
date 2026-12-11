@@ -803,6 +803,21 @@ export default function App() {
       }
     });
 
+    socket.on('kicked_from_room', (payload) => {
+      saveSession(null);
+      setRoom(null);
+      setPlayerId(null);
+      setTokens([]);
+      setPrivateFeedback(null);
+      setInviteCode('');
+      setJoinRoomCode('');
+      setInviteStatus(null);
+      setLobbyError(
+        payload?.reason || 'You were removed from the room by the host.'
+      );
+      window.history.replaceState(null, '', '/');
+    });
+
     return () => {
       socket.disconnect();
       socketRef.current = null;
@@ -1480,6 +1495,16 @@ export default function App() {
       setJoinRoomCode('');
       setInviteStatus(null);
       window.history.replaceState(null, '', '/');
+    });
+  };
+
+  const handleKickPlayer = (targetPlayerId) => {
+    if (!socketRef.current || !isHost || !targetPlayerId) return;
+    setLobbyError('');
+    socketRef.current.emit('kick_player', { targetPlayerId }, (res) => {
+      if (!res?.ok) {
+        setLobbyError(res?.error || 'Could not kick player');
+      }
     });
   };
 
@@ -2279,11 +2304,23 @@ export default function App() {
                           <span className="pill pill-offline">Reconnecting</span>
                         )}
                       </span>
-                      <span
-                        className={`status-dot ${p.connected ? 'online' : 'offline'}`}
-                        title={p.connected ? 'Connected' : 'Reconnecting'}
-                        aria-label={p.connected ? 'Connected' : 'Reconnecting'}
-                      />
+                      <div className="lobby-actions">
+                        {isHost && p.id !== me?.id && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-small"
+                            data-testid={`kick-player-${p.nickname}`}
+                            onClick={() => handleKickPlayer(p.id)}
+                          >
+                            Kick
+                          </button>
+                        )}
+                        <span
+                          className={`status-dot ${p.connected ? 'online' : 'offline'}`}
+                          title={p.connected ? 'Connected' : 'Reconnecting'}
+                          aria-label={p.connected ? 'Connected' : 'Reconnecting'}
+                        />
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -2550,7 +2587,19 @@ export default function App() {
                       <span className="helper-note">Voted skip</span>
                     )}
                   </div>
-                  <span className="score-cell-pts">{p.score}</span>
+                  <div className="lobby-actions" style={{ alignItems: 'center' }}>
+                    {isHost && p.id !== me?.id && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-small"
+                        data-testid={`kick-player-${p.nickname}`}
+                        onClick={() => handleKickPlayer(p.id)}
+                      >
+                        Kick
+                      </button>
+                    )}
+                    <span className="score-cell-pts">{p.score}</span>
+                  </div>
                 </div>
               ))}
             </div>
